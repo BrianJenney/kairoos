@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+.select-chevron {
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2364748b' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='m6 8 4 4 4-4'/%3e%3c/svg%3e");
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 1.1rem;
+}
+
+input[type="checkbox"] {
+  accent-color: #2563eb;
+}
+
+/* Auth pages: slow drifting glow + staggered rise-in. Disabled for reduced motion. */
+@keyframes auth-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes auth-drift {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(40px, -30px) scale(1.15); }
+}
+.auth-rise { opacity: 0; animation: auth-rise 0.7s ease-out forwards; }
+.auth-blob { position: absolute; border-radius: 9999px; filter: blur(80px); opacity: 0.55; animation: auth-drift 14s ease-in-out infinite; }
+.auth-blob-a { top: -6rem; left: -4rem; height: 22rem; width: 22rem; background: #2563eb; }
+.auth-blob-b { bottom: -8rem; right: -3rem; height: 26rem; width: 26rem; background: #7c3aed; animation-delay: -5s; }
+.auth-blob-c { top: 40%; left: 35%; height: 14rem; width: 14rem; background: #0ea5e9; opacity: 0.35; animation-delay: -9s; }
+@media (prefers-reduced-motion: reduce) {
+  .auth-rise { opacity: 1; animation: none; }
+  .auth-blob { animation: none; }
+}

@@ -1,0 +1,100 @@
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum CallerRole {
+  CALLER
+  ADMIN
+  CLIENT
+}
+
+model Client {
+  id             String          @id @default(cuid())
+  name           String
+  offers         Offer[]
+  callers        Caller[]
+  eodSubmissions EodSubmission[]
+  createdAt      DateTime        @default(now())
+}
+
+model Offer {
+  id             String          @id @default(cuid())
+  name           String
+  clientId       String
+  client         Client          @relation(fields: [clientId], references: [id])
+  callers        Caller[]
+  callerLinks    CallerOffer[]
+  eodSubmissions EodSubmission[]
+  createdAt      DateTime        @default(now())
+}
+
+// A caller can work several offers (and so several clients); each report is tagged with one.
+model CallerOffer {
+  callerId String
+  caller   Caller @relation(fields: [callerId], references: [id], onDelete: Cascade)
+  offerId  String
+  offer    Offer  @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@id([callerId, offerId])
+}
+
+model Caller {
+  id                String   @id @default(cuid())
+  clerkUserId       String   @unique
+  name              String
+  email             String   @unique
+  role              CallerRole @default(CALLER)
+  dialTargetMinimum Int      @default(0)
+  dialTargetGoal    Int      @default(0)
+  payoutStructureId String?
+  payoutStructure   PayoutStructure? @relation(fields: [payoutStructureId], references: [id])
+  clientId          String?
+  client            Client?  @relation(fields: [clientId], references: [id])
+  // Deprecated: superseded by offerLinks. Kept so older deploys keep working; drop in a later migration.
+  offerId           String?
+  offer             Offer?   @relation(fields: [offerId], references: [id])
+  offerLinks        CallerOffer[]
+  eodSubmissions    EodSubmission[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model PayoutStructure {
+  id          String   @id @default(cuid())
+  name        String
+  baseRate    Float    @default(0)
+  ratePerSet  Float    @default(0)
+  ratePerLead Float    @default(0)
+  notes       String?
+  callers     Caller[]
+  createdAt   DateTime @default(now())
+}
+
+model EodSubmission {
+  id              String   @id @default(cuid())
+  callerId        String
+  caller          Caller   @relation(fields: [callerId], references: [id])
+  clientId        String?
+  client          Client?  @relation(fields: [clientId], references: [id])
+  offerId         String?
+  offer           Offer?   @relation(fields: [offerId], references: [id])
+  reportDate      DateTime
+  dials           Int
+  pickups         Int
+  sets            Int
+  leads           Int
+  notes           String?
+  recordingLinks  String[] @default([])
+  tallyResponseId String?  @unique
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([callerId, reportDate, offerId])
+}
