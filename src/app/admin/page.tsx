@@ -118,6 +118,12 @@ export default async function AdminPage({
         </div>
         <div className="flex gap-2">
           <Link
+            href="/client"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Client dashboards
+          </Link>
+          <Link
             href="/admin/submissions"
             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >

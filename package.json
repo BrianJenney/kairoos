@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsx --test src/lib/clientScope.test.ts src/lib/clientTrackers.test.ts src/lib/eodDate.test.ts src/lib/eodAttribution.test.ts src/lib/tallyEod.test.ts src/lib/eodCsv.test.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.4",

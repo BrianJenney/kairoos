@@ -9,7 +9,7 @@ export function navLinksFor(role: keyof typeof HOME_BY_ROLE | undefined) {
     return [
       { href: "/admin", label: "Admin" },
       { href: "/dashboard", label: "My dashboard" },
-      { href: "/client", label: "Client view" },
+      { href: "/client", label: "Clients" },
     ];
   }
   if (role === "CLIENT") return [{ href: "/client", label: "Dashboard" }];

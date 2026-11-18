@@ -91,10 +91,16 @@ model EodSubmission {
   sets            Int
   leads           Int
   notes           String?
+  // Narrative from the Tally EOD form. Nullable so older rows stay valid.
+  observations    String?
+  problems        String?
+  wins            String?
+  objections      String?
   recordingLinks  String[] @default([])
   tallyResponseId String?  @unique
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   @@unique([callerId, reportDate, offerId])
+  @@index([clientId, reportDate])
 }

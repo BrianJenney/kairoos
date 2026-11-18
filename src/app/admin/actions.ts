@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { clerkClient } from "@clerk/nextjs/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdminCaller } from "@/lib/requireAdminCaller";
+import { parseReportDate } from "@/lib/eodDate";
 import { saveEodReport } from "@/lib/saveEodReport";
 import { parseRecordingLinks } from "@/lib/parseRecordingLinks";
 
@@ -96,7 +97,8 @@ export async function createEodSubmissionAdmin(formData: FormData) {
   const leads = Number(formData.get("leads") ?? 0);
   const notes = String(formData.get("notes") ?? "").trim() || null;
   const recordingLinks = parseRecordingLinks(formData.get("recordingLinks"));
-  const reportDate = new Date(`${reportDateInput}T00:00:00`);
+  const reportDate = parseReportDate(reportDateInput);
+  if (!reportDate) return;
 
   // blank offer = the caller's only assigned offer, if they have exactly one
   let offerId = String(formData.get("offerId") ?? "") || null;
@@ -124,9 +126,10 @@ export async function updateEodSubmission(formData: FormData) {
 
   const submissionId = String(formData.get("submissionId") ?? "");
   const callerId = String(formData.get("callerId") ?? "");
-  if (!submissionId) return;
-
   const reportDateInput = String(formData.get("reportDate") ?? "");
+  const reportDate = parseReportDate(reportDateInput);
+  if (!submissionId || !reportDate) return;
+
   const dials = Number(formData.get("dials") ?? 0);
   const pickups = Number(formData.get("pickups") ?? 0);
   const sets = Number(formData.get("sets") ?? 0);
@@ -137,7 +140,7 @@ export async function updateEodSubmission(formData: FormData) {
   await prisma.eodSubmission.update({
     where: { id: submissionId },
     data: {
-      reportDate: new Date(`${reportDateInput}T00:00:00`),
+      reportDate,
       dials,
       pickups,
       sets,

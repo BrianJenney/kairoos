@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCallerForCurrentUser } from "@/lib/getCallerForCurrentUser";
 import { sendEodEmail } from "@/lib/email";
+import { eodReportDateFromInstant, parseReportDate } from "@/lib/eodDate";
 import { saveEodReport } from "@/lib/saveEodReport";
 import { parseRecordingLinks } from "@/lib/parseRecordingLinks";
 
@@ -12,9 +13,7 @@ export async function submitEod(formData: FormData) {
   if (!caller || caller.role === "CLIENT") throw new Error("Not set up as a caller.");
 
   const reportDateInput = String(formData.get("reportDate") ?? "");
-  const reportDate = reportDateInput
-    ? new Date(`${reportDateInput}T00:00:00`)
-    : new Date(new Date().toDateString());
+  const reportDate = parseReportDate(reportDateInput) ?? eodReportDateFromInstant(new Date());
 
   const dials = Number(formData.get("dials") ?? 0);
   const pickups = Number(formData.get("pickups") ?? 0);

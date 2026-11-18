@@ -3,6 +3,7 @@ import { auth } from "@clerk/nextjs/server";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Label, Select, TextInput, Textarea } from "@/components/ui/FormControls";
+import { eodReportDateFromInstant, formatIsoDate } from "@/lib/eodDate";
 import { getCallerForCurrentUser } from "@/lib/getCallerForCurrentUser";
 import { prisma } from "@/lib/prisma";
 import {
@@ -108,7 +109,7 @@ export default async function SubmissionsPage({
               id="reportDate"
               name="reportDate"
               type="date"
-              defaultValue={new Date().toISOString().slice(0, 10)}
+              defaultValue={formatIsoDate(eodReportDateFromInstant(new Date()))}
               required
               className="w-36"
             />
