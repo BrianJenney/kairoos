@@ -8,6 +8,7 @@ import { getLeaderboard } from "@/lib/leaderboard";
 import { prisma } from "@/lib/prisma";
 import { LeaderboardTable } from "@/components/LeaderboardTable";
 import { submitEod } from "@/app/dashboard/actions";
+import { eodReportDateFromInstant, formatIsoDate } from "@/lib/eodDate";
 
 export default async function DashboardPage() {
   await auth.protect();
@@ -91,7 +92,7 @@ export default async function DashboardPage() {
               id="reportDate"
               name="reportDate"
               type="date"
-              defaultValue={new Date().toISOString().slice(0, 10)}
+              defaultValue={formatIsoDate(eodReportDateFromInstant(new Date()))}
               className="max-w-xs"
               required
             />
