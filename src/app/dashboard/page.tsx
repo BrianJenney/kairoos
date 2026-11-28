@@ -4,12 +4,17 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Label, Select, TextInput, Textarea } from "@/components/ui/FormControls";
 import { getCallerForCurrentUser } from "@/lib/getCallerForCurrentUser";
-import { getLeaderboard } from "@/lib/leaderboard";
+import { getFloorMetrics, listLoggableBookings } from "@/lib/floorMetrics";
+import { allowlistLabel } from "@/lib/offers";
 import { prisma } from "@/lib/prisma";
-import { LeaderboardTable } from "@/components/LeaderboardTable";
+import { FloorBoard } from "@/components/FloorBoard";
 import { submitEod } from "@/app/dashboard/actions";
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
   await auth.protect();
   const caller = await getCallerForCurrentUser();
 
@@ -28,13 +33,16 @@ export default async function DashboardPage() {
 
   if (caller.role === "CLIENT") redirect("/client");
 
-  const [recentSubmissions, leaderboard] = await Promise.all([
+  const { tab: tabParam } = await searchParams;
+  const tab = tabParam === "leaderboard" ? "leaderboard" : "performance";
+  const [recentSubmissions, floor, bookings] = await Promise.all([
     prisma.eodSubmission.findMany({
       where: { callerId: caller.id },
       orderBy: { reportDate: "desc" },
       take: 14,
     }),
-    getLeaderboard(),
+    getFloorMetrics(),
+    listLoggableBookings(caller),
   ]);
 
   const dialsThisPeriod = recentSubmissions.reduce(
@@ -106,7 +114,7 @@ export default async function DashboardPage() {
               <TextInput id="pickups" name="pickups" type="number" min={0} defaultValue={0} required />
             </div>
             <div>
-              <Label htmlFor="sets">Sets</Label>
+              <Label htmlFor="sets">Booked (reported)</Label>
               <TextInput id="sets" name="sets" type="number" min={0} defaultValue={0} required />
             </div>
             <div>
@@ -168,12 +176,25 @@ export default async function DashboardPage() {
         </Card>
       </div>
 
-      <Card>
-        <h2 className="mb-4 text-lg font-semibold text-slate-800">
-          Leaderboard
-        </h2>
-        <LeaderboardTable entries={leaderboard} />
-      </Card>
+      <FloorBoard
+        tab={tab}
+        hrefFor={(next) => `/dashboard?tab=${next}`}
+        performance={floor.performance}
+        leaderboard={floor.leaderboard}
+        pilotLabel={allowlistLabel(floor.allowlist)}
+        yesterday={floor.yesterday}
+        reconciledYesterday={floor.reconciledYesterday}
+        bookings={bookings.map((booking) => ({
+          id: booking.id,
+          offerKey: booking.offerKey,
+          prospectName: booking.prospectName,
+          prospectEmail: booking.prospectEmail,
+          setterName: booking.setter?.name ?? booking.setterName,
+          appointmentText: booking.appointmentText,
+          outcome: booking.outcome,
+          reportDate: booking.reportDate.toISOString().slice(0, 10),
+        }))}
+      />
 
       <Card>
         <h2 className="mb-4 text-lg font-semibold text-slate-800">
@@ -186,7 +207,7 @@ export default async function DashboardPage() {
                 <th className="px-3 py-2">Date</th>
                 <th className="px-3 py-2">Dials</th>
                 <th className="px-3 py-2">Pickups</th>
-                <th className="px-3 py-2">Sets</th>
+                <th className="px-3 py-2">Booked (reported)</th>
                 <th className="px-3 py-2">Leads</th>
                 <th className="px-3 py-2">Notes</th>
               </tr>
@@ -199,7 +220,7 @@ export default async function DashboardPage() {
                   </td>
                   <td className="px-3 py-2">{submission.dials}</td>
                   <td className="px-3 py-2">{submission.pickups}</td>
-                  <td className="px-3 py-2">{submission.sets}</td>
+                  <td className="px-3 py-2">{submission.reportedBookings || submission.sets}</td>
                   <td className="px-3 py-2">{submission.leads}</td>
                   <td className="px-3 py-2 text-slate-500">{submission.notes ?? "—"}</td>
                 </tr>

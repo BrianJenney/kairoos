@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Select } from "@/components/ui/FormControls";
 import { getCallerForCurrentUser } from "@/lib/getCallerForCurrentUser";
+import { getFloorMetrics } from "@/lib/floorMetrics";
+import { canonicalizeOfferName, offerAllowed } from "@/lib/offers";
 import { prisma } from "@/lib/prisma";
 
 const PAGE_SIZE = 25;
@@ -97,6 +99,26 @@ export default async function ClientDashboardPage({
   const sets = totals._sum.sets ?? 0;
   const leads = totals._sum.leads ?? 0;
   const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toFixed(1)}%` : "—");
+  const clientKeys = [
+    ...new Set(
+      [client?.name, ...offers.map((offer) => offer.name)]
+        .map((name) => canonicalizeOfferName(name)?.key)
+        .filter((key): key is string => Boolean(key)),
+    ),
+  ];
+  const singleSource = clientKeys.length > 0 && clientKeys.every((key) => offerAllowed(key));
+  const floor = singleSource ? await getFloorMetrics() : null;
+  const sourced = floor?.performance.filter((row) => clientKeys.includes(row.offerKey)) ?? [];
+  const sourcedTotals = sourced.reduce(
+    (sum, row) => ({
+      dials: sum.dials + row.dials,
+      contacts: sum.contacts + row.contacts,
+      bookings: sum.bookings + row.bookings,
+      shows: sum.shows + row.shows,
+      closes: sum.closes + row.closes,
+    }),
+    { dials: 0, contacts: 0, bookings: 0, shows: 0, closes: 0 },
+  );
   const offerName = new Map(offers.map((o) => [o.id, o.name]));
   const totalsByCaller = new Map(byCaller.map((row) => [row.callerId, row._sum]));
   const team = [...new Set(teamLinks.map((l) => l.caller.id))].map((id) => {
@@ -133,10 +155,21 @@ export default async function ClientDashboardPage({
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label="Dials" value={dials} sub={`${week._sum.dials ?? 0} in the last 7 days`} />
-        <Tile label="Pickups" value={pickups} sub={`${pct(pickups, dials)} of dials`} />
-        <Tile label="Sets" value={sets} sub={`${week._sum.sets ?? 0} in the last 7 days`} />
-        <Tile label="Leads" value={leads} sub={`${pct(leads, pickups)} of pickups`} />
+        {floor ? (
+          <>
+            <Tile label="Dials" value={sourcedTotals.dials} sub="From end-of-day reports" />
+            <Tile label="Contacts" value={sourcedTotals.contacts} sub={`${pct(sourcedTotals.contacts, sourcedTotals.dials)} of dials`} />
+            <Tile label="Bookings" value={sourcedTotals.bookings} sub={`${sourcedTotals.shows} shows, from handoff forms`} />
+            <Tile label="Closes" value={sourcedTotals.closes} sub={`${pct(sourcedTotals.closes, sourcedTotals.shows)} of shows`} />
+          </>
+        ) : (
+          <>
+            <Tile label="Dials" value={dials} sub={`${week._sum.dials ?? 0} in the last 7 days`} />
+            <Tile label="Pickups" value={pickups} sub={`${pct(pickups, dials)} of dials`} />
+            <Tile label="Sets" value={sets} sub={`${week._sum.sets ?? 0} in the last 7 days`} />
+            <Tile label="Leads" value={leads} sub={`${pct(leads, pickups)} of pickups`} />
+          </>
+        )}
       </div>
 
       {byOffer.filter((row) => row.offerId).length > 0 ? (
@@ -149,14 +182,25 @@ export default async function ClientDashboardPage({
                 <Card key={row.offerId} className="p-4">
                   <p className="font-medium text-slate-900">{offerName.get(row.offerId!) ?? "Offer"}</p>
                   <dl className="mt-2 grid grid-cols-4 gap-2 text-center">
-                    {(["dials", "pickups", "sets", "leads"] as const).map((key) => (
-                      <div key={key}>
-                        <dd className="text-lg font-semibold tabular-nums text-slate-900">
-                          {row._sum[key] ?? 0}
-                        </dd>
-                        <dt className="text-xs capitalize text-slate-400">{key}</dt>
-                      </div>
-                    ))}
+                    {floor
+                      ? (["dials", "contacts", "bookings", "closes"] as const).map((key) => {
+                          const offerKey = canonicalizeOfferName(offerName.get(row.offerId!) ?? "")?.key;
+                          const value = sourced
+                            .filter((item) => item.offerKey === offerKey)
+                            .reduce((sum, item) => sum + item[key], 0);
+                          return (
+                            <div key={key}>
+                              <dd className="text-lg font-semibold tabular-nums text-slate-900">{value}</dd>
+                              <dt className="text-xs capitalize text-slate-400">{key}</dt>
+                            </div>
+                          );
+                        })
+                      : (["dials", "pickups", "sets", "leads"] as const).map((key) => (
+                          <div key={key}>
+                            <dd className="text-lg font-semibold tabular-nums text-slate-900">{row._sum[key] ?? 0}</dd>
+                            <dt className="text-xs capitalize text-slate-400">{key}</dt>
+                          </div>
+                        ))}
                   </dl>
                 </Card>
               ))}
@@ -180,12 +224,23 @@ export default async function ClientDashboardPage({
                   </div>
                 </div>
                 <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
-                  {(["dials", "sets", "leads"] as const).map((key) => (
-                    <div key={key}>
-                      <dd className="text-lg font-semibold tabular-nums text-slate-900">{member.sums?.[key] ?? 0}</dd>
-                      <dt className="text-xs capitalize text-slate-400">{key}</dt>
-                    </div>
-                  ))}
+                  {floor
+                    ? (["dials", "bookings", "closes"] as const).map((key) => (
+                        <div key={key}>
+                          <dd className="text-lg font-semibold tabular-nums text-slate-900">
+                            {sourced
+                              .filter((item) => item.callerId === member.id)
+                              .reduce((sum, item) => sum + item[key], 0)}
+                          </dd>
+                          <dt className="text-xs capitalize text-slate-400">{key}</dt>
+                        </div>
+                      ))
+                    : (["dials", "sets", "leads"] as const).map((key) => (
+                        <div key={key}>
+                          <dd className="text-lg font-semibold tabular-nums text-slate-900">{member.sums?.[key] ?? 0}</dd>
+                          <dt className="text-xs capitalize text-slate-400">{key}</dt>
+                        </div>
+                      ))}
                 </dl>
               </Card>
             ))}
@@ -212,7 +267,7 @@ export default async function ClientDashboardPage({
                   <th className="px-3 py-2.5">Offer</th>
                   <th className="px-3 py-2.5 text-right">Dials</th>
                   <th className="px-3 py-2.5 text-right">Pickups</th>
-                  <th className="px-3 py-2.5 text-right">Sets</th>
+                  <th className="px-3 py-2.5 text-right">{floor ? "EOD booked" : "Sets"}</th>
                   <th className="px-3 py-2.5 text-right">Leads</th>
                   <th className="px-3 py-2.5">Notes</th>
                   <th className="px-5 py-2.5">Recordings</th>
@@ -229,12 +284,14 @@ export default async function ClientDashboardPage({
                       })}
                     </td>
                     <td className="whitespace-nowrap px-3 py-3 font-medium text-slate-900">
-                      {submission.caller.name}
+                      {submission.caller?.name ?? submission.submitterName ?? "Unmatched"}
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">{submission.offer?.name ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{submission.dials}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{submission.pickups}</td>
-                    <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-900">{submission.sets}</td>
+                    <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-900">
+                      {submission.reportedBookings || submission.sets}
+                    </td>
                     <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-900">{submission.leads}</td>
                     <td className="max-w-xs px-3 py-3 text-slate-500">{submission.notes ?? "—"}</td>
                     <td className="px-5 py-3">

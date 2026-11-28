@@ -6,6 +6,8 @@ import { getCallerForCurrentUser } from "@/lib/getCallerForCurrentUser";
 import { sendEodEmail } from "@/lib/email";
 import { saveEodReport } from "@/lib/saveEodReport";
 import { parseRecordingLinks } from "@/lib/parseRecordingLinks";
+import { canLogOutcome, parseOutcome } from "@/lib/outcomes";
+import { rebuildPerformanceDay } from "@/lib/rebuildPerformance";
 
 export async function submitEod(formData: FormData) {
   const caller = await getCallerForCurrentUser();
@@ -59,5 +61,31 @@ export async function submitEod(formData: FormData) {
   }
 
   revalidatePath("/dashboard");
+  revalidatePath("/admin");
+  revalidatePath("/client");
+}
+
+export async function logBookingOutcome(formData: FormData) {
+  const caller = await getCallerForCurrentUser();
+  if (!caller || caller.role === "CLIENT") throw new Error("Not allowed to log an outcome.");
+
+  const bookingId = String(formData.get("bookingId") ?? "");
+  const outcome = parseOutcome(String(formData.get("outcome") ?? ""));
+  if (!bookingId || !outcome) throw new Error("Choose an outcome.");
+
+  const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
+  if (!booking || !canLogOutcome(caller, booking)) throw new Error("Not allowed to log an outcome.");
+
+  await prisma.booking.update({
+    where: { id: booking.id },
+    data: {
+      outcome,
+      outcomeLoggedAt: new Date(),
+      outcomeLoggedById: caller.id,
+    },
+  });
+  await rebuildPerformanceDay(booking.reportDate);
+  revalidatePath("/dashboard");
+  revalidatePath("/admin");
   revalidatePath("/client");
 }

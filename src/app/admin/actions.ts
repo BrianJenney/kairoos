@@ -6,6 +6,8 @@ import { prisma } from "@/lib/prisma";
 import { requireAdminCaller } from "@/lib/requireAdminCaller";
 import { saveEodReport } from "@/lib/saveEodReport";
 import { parseRecordingLinks } from "@/lib/parseRecordingLinks";
+import { rebuildPerformanceDay } from "@/lib/rebuildPerformance";
+import { normalizeEmail, rosterActivity } from "@/lib/roster";
 
 export async function createCaller(formData: FormData) {
   await requireAdminCaller();
@@ -39,9 +41,12 @@ export async function updateCaller(formData: FormData) {
   const dialTargetMinimum = Number(formData.get("dialTargetMinimum") ?? 0);
   const dialTargetGoal = Number(formData.get("dialTargetGoal") ?? 0);
   const payoutStructureId = String(formData.get("payoutStructureId") ?? "");
-  const role = String(formData.get("role") ?? "CALLER") as "CALLER" | "ADMIN" | "CLIENT";
+  const role = String(formData.get("role") ?? "CALLER") as "CALLER" | "ADMIN" | "CLIENT" | "CLOSER";
   const offerIds = formData.getAll("offerIds").map(String);
   const clientId = String(formData.get("clientId") ?? "") || null;
+  const rosterEmail = normalizeEmail(String(formData.get("rosterEmail") ?? ""));
+  const rosterStatusRaw = String(formData.get("rosterStatus") ?? "").trim();
+  const rosterStatus = rosterStatusRaw ? rosterActivity(rosterStatusRaw) : null;
 
   if (!callerId) return;
 
@@ -55,6 +60,8 @@ export async function updateCaller(formData: FormData) {
         role,
         payoutStructureId: payoutStructureId || null,
         clientId: role === "CLIENT" ? clientId : null,
+        rosterEmail,
+        rosterStatus,
       },
     }),
     prisma.callerOffer.deleteMany({ where: { callerId } }),
@@ -133,19 +140,27 @@ export async function updateEodSubmission(formData: FormData) {
   const leads = Number(formData.get("leads") ?? 0);
   const notes = String(formData.get("notes") ?? "").trim() || null;
   const recordingLinks = parseRecordingLinks(formData.get("recordingLinks"));
+  const existing = await prisma.eodSubmission.findUnique({ where: { id: submissionId } });
+  if (!existing) return;
+  const reportDate = new Date(`${reportDateInput}T00:00:00`);
 
   await prisma.eodSubmission.update({
     where: { id: submissionId },
     data: {
-      reportDate: new Date(`${reportDateInput}T00:00:00`),
+      reportDate,
       dials,
       pickups,
       sets,
+      reportedBookings: sets,
       leads,
       notes,
       recordingLinks,
     },
   });
+  await rebuildPerformanceDay(existing.reportDate);
+  if (existing.reportDate.getTime() !== reportDate.getTime()) {
+    await rebuildPerformanceDay(reportDate);
+  }
 
   revalidatePath(`/admin/callers/${callerId}`);
   revalidatePath("/admin/submissions");
@@ -160,11 +175,16 @@ export async function deleteEodSubmission(formData: FormData) {
   const callerId = String(formData.get("callerId") ?? "");
   if (!submissionId) return;
 
+  const existing = await prisma.eodSubmission.findUnique({ where: { id: submissionId } });
+  if (!existing) return;
   await prisma.eodSubmission.delete({ where: { id: submissionId } });
+  await rebuildPerformanceDay(existing.reportDate);
 
   revalidatePath(`/admin/callers/${callerId}`);
   revalidatePath("/admin/submissions");
   revalidatePath("/admin");
+  revalidatePath("/dashboard");
+  revalidatePath("/client");
 }
 
 export async function createClient(formData: FormData) {

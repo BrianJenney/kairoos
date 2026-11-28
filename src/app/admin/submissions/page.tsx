@@ -201,7 +201,7 @@ export default async function SubmissionsPage({
                 action={updateEodSubmission}
               >
                 <input type="hidden" name="submissionId" value={submission.id} />
-                <input type="hidden" name="callerId" value={submission.callerId} />
+                <input type="hidden" name="callerId" value={submission.callerId ?? ""} />
               </form>
             ))}
             <table className="w-full text-left text-sm text-slate-600">
@@ -227,7 +227,7 @@ export default async function SubmissionsPage({
                       className="align-top even:bg-slate-50/60 hover:bg-blue-50/60"
                     >
                       <td className="px-3 py-1.5 font-medium whitespace-nowrap text-slate-800">
-                        {submission.caller.name}
+                        {submission.caller?.name ?? submission.submitterName ?? "Unmatched"}
                       </td>
                       <td className="px-3 py-1.5">
                         <TextInput
