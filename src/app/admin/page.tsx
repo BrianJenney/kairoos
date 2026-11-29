@@ -70,14 +70,15 @@ export default async function AdminPage({
   const tab = TABS.some((t) => t.id === tabParam) ? tabParam! : "overview";
   const board = boardParam === "leaderboard" ? "leaderboard" : "performance";
 
+  const showBoard = tab === "overview";
   const [allPeople, payoutStructures, floor, bookings, clients, dialGroups] = await Promise.all([
     prisma.caller.findMany({
       orderBy: { name: "asc" },
       include: { offerLinks: { select: { offerId: true } } },
     }),
     prisma.payoutStructure.findMany({ orderBy: { name: "asc" } }),
-    getFloorMetrics(),
-    listLoggableBookings(caller),
+    showBoard ? getFloorMetrics() : Promise.resolve(null),
+    showBoard ? listLoggableBookings(caller) : Promise.resolve([]),
     prisma.client.findMany({
       orderBy: { name: "asc" },
       include: { offers: { orderBy: { name: "asc" } } },
@@ -95,7 +96,7 @@ export default async function AdminPage({
     },
   });
 
-  const leaderboard = floor.leaderboard;
+  const leaderboard = floor?.leaderboard ?? [];
   const dialsByCallerId = new Map(
     dialGroups.flatMap((row) => (row.callerId ? [[row.callerId, row._sum.dials ?? 0] as const] : [])),
   );
@@ -172,6 +173,7 @@ export default async function AdminPage({
             <Stat label="Offers" value={offerCount} />
             <Stat label="Total dials" value={totalDials.toLocaleString()} />
           </div>
+          {floor ? (
           <FloorBoard
             tab={board}
             hrefFor={(next) => `/admin?board=${next}`}
@@ -180,6 +182,7 @@ export default async function AdminPage({
             pilotLabel={allowlistLabel(floor.allowlist)}
             yesterday={floor.yesterday}
             reconciledYesterday={floor.reconciledYesterday}
+            unmatched={floor.unmatched}
             bookings={bookings.map((booking) => ({
               id: booking.id,
               offerKey: booking.offerKey,
@@ -191,6 +194,7 @@ export default async function AdminPage({
               reportDate: booking.reportDate.toISOString().slice(0, 10),
             }))}
           />
+          ) : null}
         </>
       ) : null}
 

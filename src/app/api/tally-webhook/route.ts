@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ingestTallyPayload } from "@/lib/tallyIngest";
+import { secretsMatch } from "@/lib/secrets";
 
 export async function POST(request: NextRequest) {
-  const providedSecret = request.nextUrl.searchParams.get("secret");
-  if (!process.env.TALLY_WEBHOOK_SECRET || providedSecret !== process.env.TALLY_WEBHOOK_SECRET) {
+  if (!secretsMatch(request.nextUrl.searchParams.get("secret"), process.env.TALLY_WEBHOOK_SECRET)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

@@ -1,3 +1,5 @@
+import { offerAllowed, offerByKey, type OfferAllowlist } from "@/lib/offers";
+
 export const BOOKING_OUTCOMES = ["SHOWED", "NO_SHOW", "CLOSED", "LOST"] as const;
 export type BookingOutcome = (typeof BOOKING_OUTCOMES)[number];
 
@@ -10,6 +12,7 @@ export interface DailySourceEod {
   dials: number;
   contacts: number;
   reportedBookings: number;
+  excluded?: boolean;
 }
 
 export interface DailySourceBooking {
@@ -19,6 +22,7 @@ export interface DailySourceBooking {
   offerKey: string;
   reportDate: string;
   outcome: BookingOutcome | null;
+  excluded?: boolean;
 }
 
 export interface DailyPerformanceRow {
@@ -33,6 +37,7 @@ export interface DailyPerformanceRow {
   shows: number;
   closes: number;
   reportedBookings: number;
+  excluded: boolean;
 }
 
 export interface PerformanceLine extends Omit<DailyPerformanceRow, "reportDate"> {
@@ -95,8 +100,10 @@ export function aggregateDaily(
     callerName: string;
     offerKey: string;
     reportDate: string;
+    excluded?: boolean;
   }) => {
-    const key = `${source.reportDate}|${source.callerKey}|${source.offerKey}`;
+    const excluded = Boolean(source.excluded);
+    const key = `${source.reportDate}|${source.callerKey}|${source.offerKey}|${excluded ? "x" : "ok"}`;
     const existing = rows.get(key);
     if (existing) return existing;
     const created: DailyPerformanceRow = {
@@ -111,6 +118,7 @@ export function aggregateDaily(
       shows: 0,
       closes: 0,
       reportedBookings: 0,
+      excluded,
     };
     rows.set(key, created);
     return created;
@@ -213,6 +221,72 @@ export function toLeaderboard(rows: readonly PerformanceLine[]): LeaderboardEntr
         b.dials - a.dials ||
         a.name.localeCompare(b.name),
     );
+}
+
+export type UnmatchedReason = "unreadable-counts" | "missing-prospect" | "unknown-offer" | "unknown-caller" | "ambiguous-day";
+
+export interface UnmatchedLine {
+  callerName: string;
+  callerKey: string;
+  offerKey: string;
+  dials: number;
+  contacts: number;
+  bookings: number;
+  reportedBookings: number;
+  reason: UnmatchedReason;
+}
+
+export function unmatchedReason(row: DailyPerformanceRow): UnmatchedReason | null {
+  if (row.callerKey.startsWith("review:")) {
+    const empty = row.dials === 0 && row.contacts === 0 && row.bookings === 0 && row.reportedBookings === 0;
+    return empty ? "unreadable-counts" : "ambiguous-day";
+  }
+  if (row.excluded && row.bookings > 0) return "missing-prospect";
+  if (row.excluded) return "unreadable-counts";
+  if (!offerByKey(row.offerKey)) return "unknown-offer";
+  if (!row.callerId) return "unknown-caller";
+  return null;
+}
+
+/** Credited rows are safe to rank. Unmatched rows stay visible and are not added to anyone. Held rows are real offers outside the pilot. */
+export function partitionDaily(rows: readonly DailyPerformanceRow[], allowlist: OfferAllowlist) {
+  const credited: DailyPerformanceRow[] = [];
+  const unmatched: DailyPerformanceRow[] = [];
+  const held: DailyPerformanceRow[] = [];
+  for (const row of rows) {
+    if (unmatchedReason(row)) unmatched.push(row);
+    else if (offerAllowed(row.offerKey, allowlist)) credited.push(row);
+    else held.push(row);
+  }
+  return { credited, unmatched, held };
+}
+
+export function summarizeUnmatched(rows: readonly DailyPerformanceRow[]): UnmatchedLine[] {
+  const grouped = new Map<string, UnmatchedLine>();
+  for (const row of rows) {
+    const reason = unmatchedReason(row);
+    if (!reason) continue;
+    const key = `${row.callerKey}|${row.offerKey}|${reason}`;
+    const existing = grouped.get(key);
+    if (!existing) {
+      grouped.set(key, {
+        callerName: row.callerName,
+        callerKey: row.callerKey,
+        offerKey: row.offerKey,
+        dials: row.dials,
+        contacts: row.contacts,
+        bookings: row.bookings,
+        reportedBookings: row.reportedBookings,
+        reason,
+      });
+      continue;
+    }
+    existing.dials += row.dials;
+    existing.contacts += row.contacts;
+    existing.bookings += row.bookings;
+    existing.reportedBookings += row.reportedBookings;
+  }
+  return [...grouped.values()].sort((a, b) => b.dials - a.dials || a.callerName.localeCompare(b.callerName));
 }
 
 /** Yesterday's reconciled snapshot replaces that date. Every other date stays live. */

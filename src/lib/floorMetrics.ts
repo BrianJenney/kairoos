@@ -3,20 +3,46 @@ import { dateFromIso, ljubljanaYesterday } from "@/lib/ljubljanaTime";
 import {
   aggregateDaily,
   applyReconciledSnapshot,
+  partitionDaily,
+  summarizeUnmatched,
   sumPerformance,
   toLeaderboard,
   type DailyPerformanceRow,
   type LeaderboardEntry,
   type PerformanceLine,
+  type UnmatchedLine,
 } from "@/lib/metrics";
-import { currentAllowlist, offerAllowed, type OfferAllowlist } from "@/lib/offers";
+import { currentAllowlist, type OfferAllowlist } from "@/lib/offers";
 import { canLogOutcome } from "@/lib/outcomes";
 import { bookingToSource, eodToSource, snapshotToDaily } from "@/lib/performanceSource";
 
-const eodInclude = {
+const eodSelect = {
+  callerId: true,
+  callerKey: true,
+  submitterEmail: true,
+  submitterName: true,
+  offerKey: true,
+  reportDate: true,
+  dials: true,
+  pickups: true,
+  sets: true,
+  reportedBookings: true,
+  countsExcluded: true,
   caller: { select: { name: true, email: true, rosterEmail: true } },
   offer: { select: { name: true } },
   client: { select: { name: true } },
+} as const;
+
+const bookingSelect = {
+  setterId: true,
+  setterEmail: true,
+  setterName: true,
+  callerKey: true,
+  offerKey: true,
+  reportDate: true,
+  outcome: true,
+  prospectEmail: true,
+  setter: { select: { name: true } },
 } as const;
 
 export interface FloorMetrics {
@@ -26,6 +52,7 @@ export interface FloorMetrics {
   daily: DailyPerformanceRow[];
   performance: PerformanceLine[];
   leaderboard: LeaderboardEntry[];
+  unmatched: UnmatchedLine[];
 }
 
 export async function getFloorMetrics(now = new Date()): Promise<FloorMetrics> {
@@ -33,28 +60,23 @@ export async function getFloorMetrics(now = new Date()): Promise<FloorMetrics> {
   const yesterday = ljubljanaYesterday(now);
   const yesterdayDate = dateFromIso(yesterday);
   const [eods, bookings, marker, snapshot] = await Promise.all([
-    prisma.eodSubmission.findMany({ include: eodInclude }),
-    prisma.booking.findMany({ include: { setter: { select: { name: true } } } }),
+    prisma.eodSubmission.findMany({ select: eodSelect }),
+    prisma.booking.findMany({ select: bookingSelect }),
     prisma.reconciliationDay.findUnique({ where: { reportDate: yesterdayDate } }),
     prisma.dailyPerformance.findMany({ where: { reportDate: yesterdayDate } }),
   ]);
-  const live = aggregateDaily(
-    eods.flatMap((row) => {
-      const source = eodToSource(row);
-      return source ? [source] : [];
-    }),
-    bookings.map(bookingToSource),
-  );
+  const live = aggregateDaily(eods.map(eodToSource), bookings.map(bookingToSource));
   const merged = applyReconciledSnapshot(live, snapshot.map(snapshotToDaily), yesterday, Boolean(marker));
-  const daily = merged.filter((row) => offerAllowed(row.offerKey, allowlist));
-  const performance = sumPerformance(daily);
+  const parts = partitionDaily(merged, allowlist);
+  const performance = sumPerformance(parts.credited);
   return {
     allowlist,
     yesterday,
     reconciledYesterday: Boolean(marker),
-    daily,
+    daily: parts.credited,
     performance,
     leaderboard: toLeaderboard(performance),
+    unmatched: summarizeUnmatched(parts.unmatched),
   };
 }
 

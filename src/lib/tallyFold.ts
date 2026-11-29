@@ -17,6 +17,7 @@ export interface FoldEod {
   reportedBookings: number;
   submitterEmail: string | null;
   submitterName: string | null;
+  countsExcluded: boolean;
 }
 
 export interface FoldBooking {
@@ -36,6 +37,8 @@ export interface FoldBooking {
   setterEmail: string | null;
   setterName: string | null;
   outcome: BookingOutcome | null;
+  /** No usable prospect email, so this cannot be matched to a later reschedule and is not a counted booking. */
+  countExcluded: boolean;
 }
 
 export interface FoldState {
@@ -86,11 +89,22 @@ export function locateEod(parsed: ParsedSubmission, directory: readonly Director
   const offer = canonicalizeOfferName(eod.company);
   const offerKey = offer?.key ?? "unassigned";
   const identity = resolveIdentity({ email: eod.email, name: eod.name }, directory);
+  const callerKey =
+    !eod.countsValid
+      ? `review:${parsed.submissionId}`
+      : identity.callerId
+        ? identity.callerKey
+        : identity.callerKey === "unknown"
+          ? `unknown:${parsed.submissionId}`
+          : identity.callerKey;
   return {
-    key: eodKey(identity.callerKey, parsed.reportDate, offerKey),
+    key: eod.countsValid ? eodKey(callerKey, parsed.reportDate, offerKey) : callerKey,
     offerKey,
     offerName: offer?.canonical ?? eod.company ?? "Unassigned",
-    ...identity,
+    callerId: eod.countsValid ? identity.callerId : null,
+    callerName: identity.callerName,
+    callerKey,
+    review: !eod.countsValid,
   };
 }
 
@@ -108,6 +122,7 @@ export function locateBooking(parsed: ParsedSubmission, directory: readonly Dire
     offerKey,
     offerName: offer?.canonical ?? "Unmatched",
     prospectEmail,
+    countExcluded: prospectEmail.startsWith("missing:"),
     ...identity,
   };
 }
@@ -125,11 +140,12 @@ function putEod(state: FoldState, parsed: ParsedSubmission, directory: readonly 
     offerKey: located.offerKey,
     offerName: located.offerName,
     reportDate: parsed.reportDate,
-    dials: eod.dials,
-    contacts: eod.contacts,
-    reportedBookings: eod.reportedBookings,
+    dials: eod.countsValid ? eod.dials : 0,
+    contacts: eod.countsValid ? eod.contacts : 0,
+    reportedBookings: eod.countsValid ? eod.reportedBookings : 0,
     submitterEmail: normalizeEmail(eod.email),
     submitterName: eod.name,
+    countsExcluded: !eod.countsValid,
   });
   return located.key;
 }
@@ -156,6 +172,7 @@ function putBooking(state: FoldState, parsed: ParsedSubmission, directory: reado
     setterEmail: normalizeEmail(handoff.setterEmail) ?? previous?.setterEmail ?? null,
     setterName: handoff.setterName ?? previous?.setterName ?? null,
     outcome: previous?.outcome ?? null,
+    countExcluded: located.countExcluded,
   });
   return located.key;
 }

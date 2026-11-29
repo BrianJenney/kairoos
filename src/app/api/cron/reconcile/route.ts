@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { dateFromIso, ljubljanaYesterday, shouldRebuildYesterday } from "@/lib/ljubljanaTime";
 import { prisma } from "@/lib/prisma";
 import { rebuildPerformanceDay } from "@/lib/rebuildPerformance";
+import { bearerToken, secretsMatch } from "@/lib/secrets";
 
 export const dynamic = "force-dynamic";
 
@@ -9,8 +10,7 @@ export const dynamic = "force-dynamic";
 // at 09:00 Europe/Ljubljana (CET in winter, CEST in summer), with later same-day
 // retries if that run did not record a reconciliation.
 export async function GET(request: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
+  if (!secretsMatch(bearerToken(request.headers.get("authorization")), process.env.CRON_SECRET)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

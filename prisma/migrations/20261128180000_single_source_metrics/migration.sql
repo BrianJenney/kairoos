@@ -17,6 +17,7 @@ ADD COLUMN "callerKey" TEXT,
 ADD COLUMN "submitterEmail" TEXT,
 ADD COLUMN "submitterName" TEXT,
 ADD COLUMN "reportedBookings" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN "countsExcluded" BOOLEAN NOT NULL DEFAULT false,
 ALTER COLUMN "callerId" DROP NOT NULL;
 
 -- AddForeignKey
@@ -102,13 +103,14 @@ CREATE TABLE "DailyPerformance" (
     "shows" INTEGER NOT NULL DEFAULT 0,
     "closes" INTEGER NOT NULL DEFAULT 0,
     "reportedBookings" INTEGER NOT NULL DEFAULT 0,
+    "excluded" BOOLEAN NOT NULL DEFAULT false,
     "rebuiltAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "DailyPerformance_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateIndex
-CREATE UNIQUE INDEX "DailyPerformance_reportDate_callerKey_offerKey_key" ON "DailyPerformance"("reportDate", "callerKey", "offerKey");
+CREATE UNIQUE INDEX "DailyPerformance_reportDate_callerKey_offerKey_excluded_key" ON "DailyPerformance"("reportDate", "callerKey", "offerKey", "excluded");
 
 -- CreateIndex
 CREATE INDEX "DailyPerformance_offerKey_reportDate_idx" ON "DailyPerformance"("offerKey", "reportDate");

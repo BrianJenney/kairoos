@@ -69,6 +69,7 @@ function sources(state: FoldState): { eods: DailySourceEod[]; bookings: DailySou
       dials: row.dials,
       contacts: row.contacts,
       reportedBookings: row.reportedBookings,
+      excluded: row.countsExcluded,
     })),
     bookings: [...state.bookings.values()].map((row) => ({
       callerKey: row.callerKey,
@@ -77,6 +78,7 @@ function sources(state: FoldState): { eods: DailySourceEod[]; bookings: DailySou
       offerKey: row.offerKey,
       reportDate: row.reportDate,
       outcome: row.outcome,
+      excluded: row.countExcluded,
     })),
   };
 }

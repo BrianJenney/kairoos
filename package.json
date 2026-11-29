@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test src/lib/pipeline.test.ts"
+    "test": "tsx --test src/lib/pipeline.test.ts src/lib/qa.test.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.4",

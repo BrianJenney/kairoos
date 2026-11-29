@@ -14,6 +14,7 @@ export interface EodRecord {
   pickups: number;
   sets: number;
   reportedBookings: number;
+  countsExcluded?: boolean;
   caller: { name: string; email: string; rosterEmail: string | null } | null;
   offer: { name: string } | null;
   client: { name: string } | null;
@@ -27,6 +28,7 @@ export interface BookingRecord {
   offerKey: string;
   reportDate: Date;
   outcome: BookingOutcome | null;
+  prospectEmail: string;
   setter: { name: string } | null;
 }
 
@@ -38,13 +40,13 @@ export function dayBounds(reportDate: Date): { start: Date; end: Date; iso: stri
   return { start, end, iso };
 }
 
-export function eodToSource(row: EodRecord): DailySourceEod | null {
+export function eodToSource(row: EodRecord): DailySourceEod {
   const offerKey =
     row.offerKey ??
     canonicalizeOfferName(row.offer?.name)?.key ??
     canonicalizeOfferName(row.client?.name)?.key ??
-    null;
-  if (!offerKey) return null;
+    "unassigned";
+  const excluded = Boolean(row.countsExcluded);
   const callerKey =
     row.callerKey ??
     aliasEmail(row.submitterEmail) ??
@@ -58,9 +60,10 @@ export function eodToSource(row: EodRecord): DailySourceEod | null {
     callerName: row.caller?.name ?? row.submitterName ?? callerKey,
     offerKey,
     reportDate: isoFromDate(row.reportDate),
-    dials: row.dials,
-    contacts: row.pickups,
-    reportedBookings: row.reportedBookings > 0 ? row.reportedBookings : row.sets,
+    dials: excluded ? 0 : row.dials,
+    contacts: excluded ? 0 : row.pickups,
+    reportedBookings: excluded ? 0 : row.reportedBookings > 0 ? row.reportedBookings : row.sets,
+    excluded,
   };
 }
 
@@ -72,6 +75,7 @@ export function bookingToSource(row: BookingRecord): DailySourceBooking {
     offerKey: row.offerKey,
     reportDate: isoFromDate(row.reportDate),
     outcome: row.outcome,
+    excluded: row.prospectEmail.startsWith("missing:"),
   };
 }
 
@@ -87,6 +91,7 @@ export function snapshotToDaily(row: {
   shows: number;
   closes: number;
   reportedBookings: number;
+  excluded: boolean;
 }): DailyPerformanceRow {
   return {
     callerKey: row.callerKey,
@@ -100,5 +105,6 @@ export function snapshotToDaily(row: {
     shows: row.shows,
     closes: row.closes,
     reportedBookings: row.reportedBookings,
+    excluded: row.excluded,
   };
 }

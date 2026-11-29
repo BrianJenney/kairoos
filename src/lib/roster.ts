@@ -1,4 +1,5 @@
 import { canonicalizeOfferName, type CanonicalOffer } from "@/lib/offers";
+import { cleanText } from "@/lib/text";
 
 // Form email → stable roster email. Only pairs we have confirmed are the same person.
 const EMAIL_ALIASES: Readonly<Record<string, string>> = {
@@ -53,15 +54,14 @@ export interface CallerMatch {
 
 export function normalizeEmail(value: string | null | undefined): string | null {
   if (!value) return null;
-  const email = value.normalize("NFKC").trim().toLowerCase();
+  const email = cleanText(value).toLowerCase().replace(/\s+/g, "");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
   return email;
 }
 
 export function normalizePersonName(value: string | null | undefined): string {
   if (!value) return "";
-  return value
-    .normalize("NFKC")
+  return cleanText(value)
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()
@@ -143,7 +143,9 @@ export function matchCaller(
 ): CallerMatch | null {
   const rawEmail = normalizeEmail(input.email);
   const direct = findByEmail(directory, rawEmail);
-  const aliased = direct ?? findByEmail(directory, rawEmail ? EMAIL_ALIASES[rawEmail] ?? null : null);
+  const aliased = direct ?? findByEmail(directory, rawEmail ? (EMAIL_ALIASES[rawEmail] ?? null) : null);
+  // A present email that matches nobody is not saved by a name. That would credit the wrong person.
+  if (rawEmail && !aliased) return null;
   const fromName = aliased ?? findByEmail(directory, emailForNameAlias(input.name));
   const nameKey = normalizePersonName(input.name);
   const named =

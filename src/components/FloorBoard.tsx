@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Select } from "@/components/ui/FormControls";
 import { offerDisplayName } from "@/lib/offers";
-import { BOOKING_OUTCOMES, formatRate, type BookingOutcome, type LeaderboardEntry, type PerformanceLine } from "@/lib/metrics";
+import { BOOKING_OUTCOMES, formatRate, type BookingOutcome, type LeaderboardEntry, type PerformanceLine, type UnmatchedLine } from "@/lib/metrics";
 import { outcomeLabel } from "@/lib/outcomes";
 
 export interface OutcomeBookingRow {
@@ -18,6 +18,14 @@ export interface OutcomeBookingRow {
   outcome: BookingOutcome | null;
   reportDate: string;
 }
+
+const UNMATCHED_REASON: Record<UnmatchedLine["reason"], string> = {
+  "unreadable-counts": "Counts were not whole numbers, so nothing was added",
+  "missing-prospect": "No prospect email, so this was not counted as a booking",
+  "unknown-offer": "Offer was not recognized",
+  "unknown-caller": "Caller did not match the roster",
+  "ambiguous-day": "This day already had more than one report, so it was not merged",
+};
 
 const TABS = [
   { id: "performance", label: "Caller Performance" },
@@ -33,6 +41,7 @@ export function FloorBoard({
   yesterday,
   reconciledYesterday,
   bookings,
+  unmatched,
 }: {
   tab: "performance" | "leaderboard";
   hrefFor: (tab: "performance" | "leaderboard") => string;
@@ -42,6 +51,7 @@ export function FloorBoard({
   yesterday: string;
   reconciledYesterday: boolean;
   bookings: OutcomeBookingRow[];
+  unmatched: UnmatchedLine[];
 }) {
   return (
     <div className="space-y-4">
@@ -78,6 +88,43 @@ export function FloorBoard({
           <LeaderboardTable entries={leaderboard} />
         </Card>
       )}
+
+      {unmatched.length > 0 ? (
+        <Card className="p-0">
+          <div className="border-b border-slate-100 px-5 py-4">
+            <h2 className="text-lg font-semibold text-slate-900">Needs a match</h2>
+            <p className="text-sm text-slate-500">
+              These submissions are stored and left off the totals. They are not credited to another caller or offer.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-slate-600">
+              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-5 py-2">Caller</th>
+                  <th className="px-3 py-2">Offer</th>
+                  <th className="px-3 py-2 text-right">Dials</th>
+                  <th className="px-3 py-2 text-right">Contacts</th>
+                  <th className="px-3 py-2 text-right">Bookings</th>
+                  <th className="px-5 py-2">Why it is held</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {unmatched.map((row) => (
+                  <tr key={`${row.callerKey}-${row.offerKey}-${row.reason}`}>
+                    <td className="px-5 py-2 font-medium text-slate-800">{row.callerName}</td>
+                    <td className="px-3 py-2">{offerDisplayName(row.offerKey)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{row.dials}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{row.contacts}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{row.bookings}</td>
+                    <td className="px-5 py-2">{UNMATCHED_REASON[row.reason]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : null}
 
       {bookings.length > 0 ? (
         <Card className="p-0">

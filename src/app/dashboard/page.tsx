@@ -184,6 +184,7 @@ export default async function DashboardPage({
         pilotLabel={allowlistLabel(floor.allowlist)}
         yesterday={floor.yesterday}
         reconciledYesterday={floor.reconciledYesterday}
+        unmatched={floor.unmatched}
         bookings={bookings.map((booking) => ({
           id: booking.id,
           offerKey: booking.offerKey,

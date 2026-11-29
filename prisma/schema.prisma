@@ -110,6 +110,7 @@ model EodSubmission {
   pickups          Int
   sets             Int
   reportedBookings Int       @default(0)
+  countsExcluded   Boolean   @default(false)
   leads            Int
   notes            String?
   recordingLinks   String[]  @default([])
@@ -177,9 +178,10 @@ model DailyPerformance {
   shows            Int      @default(0)
   closes           Int      @default(0)
   reportedBookings Int      @default(0)
+  excluded         Boolean  @default(false)
   rebuiltAt        DateTime @default(now())
 
-  @@unique([reportDate, callerKey, offerKey])
+  @@unique([reportDate, callerKey, offerKey, excluded])
   @@index([offerKey, reportDate])
 }
 

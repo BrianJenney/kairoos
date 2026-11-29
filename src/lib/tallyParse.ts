@@ -1,4 +1,7 @@
 import { ljubljanaDate } from "@/lib/ljubljanaTime";
+import { cleanText } from "@/lib/text";
+
+const MAX_DAILY_COUNT = 100_000;
 
 export const EOD_FORM_ID = "Y5XvbB";
 export const HANDOFF_FORM_ID = "kbdBoe";
@@ -11,6 +14,8 @@ export interface ParsedEod {
   dials: number;
   contacts: number;
   reportedBookings: number;
+  /** False when a count was present but not a whole number we can store. */
+  countsValid: boolean;
 }
 
 export interface ParsedHandoff {
@@ -49,17 +54,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function normalizeLabel(label: string): string {
-  return label
-    .normalize("NFKC")
-    .replace(/[\u2018\u2019\u2032]/g, "'")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
+  return cleanText(label).replace(/[\u2018\u2019\u2032´]/g, "'").replace(/\s+/g, " ").toLowerCase();
 }
 
 export function asText(value: unknown): string | null {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  if (typeof value === "string" && value.trim()) return value.trim();
+  if (typeof value === "string") {
+    const text = cleanText(value);
+    return text ? text : null;
+  }
   if (Array.isArray(value)) {
     for (const item of value) {
       const text = asText(item);
@@ -69,14 +72,32 @@ export function asText(value: unknown): string | null {
   return null;
 }
 
-export function asNumber(value: unknown): number {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim()) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : 0;
+/** Missing counts are zero. Present garbage, negatives, fractions, and absurd totals are rejected. */
+export function parseCount(value: unknown): { ok: true; value: number } | { ok: false } {
+  if (value == null) return { ok: true, value: 0 };
+  if (Array.isArray(value)) {
+    if (value.length === 0) return { ok: true, value: 0 };
+    return parseCount(value[0]);
   }
-  if (Array.isArray(value)) return asNumber(value[0]);
-  return 0;
+  if (typeof value === "string" && cleanText(value) === "") return { ok: true, value: 0 };
+  const numeric =
+    typeof value === "number"
+      ? value
+      : typeof value === "string"
+        ? Number(cleanText(value).replace(/,/g, ""))
+        : Number.NaN;
+  if (!Number.isInteger(numeric) || numeric < 0 || numeric > MAX_DAILY_COUNT) return { ok: false };
+  return { ok: true, value: numeric };
+}
+
+export function recordedIds(submissionId: string, eventId: string | null): string[] {
+  if (eventId && eventId !== submissionId) return [submissionId, eventId];
+  return [submissionId];
+}
+
+export function overlapsRecorded(ids: readonly string[], known: readonly string[]): boolean {
+  const seen = new Set(known);
+  return ids.some((id) => seen.has(id));
 }
 
 function fieldMap(fields: TallyField[]): Map<string, unknown> {
@@ -151,17 +172,22 @@ function detectKind(formId: string, fields: Map<string, unknown>): "eod" | "hand
 }
 
 function parseEod(fields: Map<string, unknown>): ParsedEod {
+  const dials = parseCount(fields.get("dials today") ?? fields.get("dials") ?? fields.get("dial"));
+  const contacts = parseCount(
+    fields.get("contacts today") ?? fields.get("contacts") ?? fields.get("pickups") ?? fields.get("pickup"),
+  );
+  const reportedBookings = parseCount(
+    fields.get("calls booked today") ?? fields.get("booked") ?? fields.get("sets") ?? fields.get("set"),
+  );
+  const countsValid = dials.ok && contacts.ok && reportedBookings.ok;
   return {
     name: textAt(fields, "name"),
     email: textAt(fields, "your email") ?? textAt(fields, "email"),
     company: textAt(fields, "name of the company") ?? textAt(fields, "company"),
-    dials: asNumber(fields.get("dials today") ?? fields.get("dials") ?? fields.get("dial")),
-    contacts: asNumber(
-      fields.get("contacts today") ?? fields.get("contacts") ?? fields.get("pickups") ?? fields.get("pickup"),
-    ),
-    reportedBookings: asNumber(
-      fields.get("calls booked today") ?? fields.get("booked") ?? fields.get("sets") ?? fields.get("set"),
-    ),
+    dials: dials.ok ? dials.value : 0,
+    contacts: contacts.ok ? contacts.value : 0,
+    reportedBookings: reportedBookings.ok ? reportedBookings.value : 0,
+    countsValid,
   };
 }
 

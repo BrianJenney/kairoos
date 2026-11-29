@@ -1,3 +1,5 @@
+import { cleanText } from "@/lib/text";
+
 // One canonical offer per client. EOD dropdowns, roster free text, CRM short
 // names, and handoff client inboxes all resolve through this table.
 
@@ -119,8 +121,7 @@ export function offerDisplayName(key: string): string {
 
 /** Fold case, punctuation, and extra spaces so "YUMMY IMAGE MEDIA" and "Yummy Media" compare. */
 export function normalizeOfferLabel(value: string): string {
-  return value
-    .normalize("NFKC")
+  return cleanText(value)
     .toLowerCase()
     .replace(/&/g, " and ")
     .replace(/[^a-z0-9]+/g, " ")
@@ -136,7 +137,7 @@ export function canonicalizeOfferName(value: string | null | undefined): Canonic
 }
 
 export function offerFromClientEmail(value: string | null | undefined): CanonicalOffer | null {
-  const email = value?.trim().toLowerCase();
+  const email = value ? cleanText(value).toLowerCase().replace(/\s+/g, "") : "";
   if (!email || !email.includes("@")) return null;
   const domain = email.split("@")[1] ?? "";
   return (
