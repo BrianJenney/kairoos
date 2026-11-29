@@ -147,16 +147,17 @@ describe("offer names and handoff inboxes", () => {
 });
 
 describe("roster status and caller matching", () => {
-  it("reads active and left from column I and ignores Left in On Offer", () => {
-    const stillActive = interpretRosterRow({
-      fullName: "Lucas Harraca",
-      email: "lucas@example.com",
-      onOffer: "Left",
+  it("treats On Offer Left as inactive and column I as onboarding status only", () => {
+    const leftOffer = interpretRosterRow({
+      fullName: "Pio Elias Haddad",
+      email: "piohaddad10@gmail.com",
+      onOffer: "  LEFT ",
       status: "ACTIVE",
     });
-    assert.equal(stillActive.working, true);
-    assert.equal(stillActive.rosterStatus, "ACTIVE");
-    assert.equal(stillActive.offer, null);
+    assert.equal(leftOffer.left, true);
+    assert.equal(leftOffer.working, false);
+    assert.equal(leftOffer.offer, null);
+    assert.equal(leftOffer.rosterStatus, "ACTIVE");
 
     const ramp = interpretRosterRow({
       fullName: "Hunter",
@@ -165,7 +166,17 @@ describe("roster status and caller matching", () => {
       status: "RAMP UP",
     });
     assert.equal(ramp.working, true);
+    assert.equal(ramp.left, false);
     assert.equal(ramp.offer?.key, PILOT_OFFER_KEY);
+
+    const onboarding = interpretRosterRow({
+      fullName: "New Caller",
+      email: "new.caller@example.com",
+      onOffer: "Kairo",
+      status: "onboarding",
+    });
+    assert.equal(onboarding.working, true);
+    assert.equal(onboarding.rosterStatus, "ONBOARDING");
 
     const reached = interpretRosterRow({
       fullName: "Nika Emeka",
@@ -174,10 +185,28 @@ describe("roster status and caller matching", () => {
       status: "REACHED OUT",
     });
     assert.equal(reached.working, false);
+    assert.equal(reached.left, false);
     assert.equal(reached.offer?.canonical, "Kairo");
 
-    const blank = interpretRosterRow({ fullName: "Old Caller", email: "old@example.com", onOffer: "Kairo", status: "" });
-    assert.equal(blank.working, false);
+    const blankStatus = interpretRosterRow({
+      fullName: "Old Caller",
+      email: "old@example.com",
+      onOffer: "Kairo",
+      status: "",
+    });
+    assert.equal(blankStatus.rosterStatus, null);
+    assert.equal(blankStatus.working, false);
+
+    const leftInStatusColumn = interpretRosterRow({
+      fullName: "Lucas Harraca",
+      email: "lucas@example.com",
+      onOffer: "Kairo",
+      status: "Left",
+    });
+    assert.equal(leftInStatusColumn.rosterStatus, null);
+    assert.equal(leftInStatusColumn.left, false);
+    assert.equal(leftInStatusColumn.offer?.canonical, "Kairo");
+    assert.equal(leftInStatusColumn.working, false);
   });
 
   it("uses the email hiding in the phone column and the Claudia alias", () => {

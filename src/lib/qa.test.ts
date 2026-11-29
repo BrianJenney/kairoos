@@ -15,7 +15,7 @@ import {
 import { canonicalizeOfferName, offerFromClientEmail, PILOT_OFFER_KEY, resolveAllowlist } from "./offers";
 import { outcomeLogDecision } from "./outcomes";
 import { eodToSource } from "./performanceSource";
-import { matchCaller, type DirectoryEntry } from "./roster";
+import { interpretRosterRow, matchCaller, type DirectoryEntry } from "./roster";
 import { secretsMatch } from "./secrets";
 import { applyParsed, bookingKey, emptyFold, setOutcome, type FoldState } from "./tallyFold";
 import { overlapsRecorded, parseCount, parseTallyPayload, recordedIds } from "./tallyParse";
@@ -217,8 +217,17 @@ describe("unmatched queue", () => {
       "DIALS TODAY": 22,
       "CONTACTS TODAY": 3,
     }));
+    const roster = interpretRosterRow({
+      fullName: "Lucas Harraca",
+      email: "lucas@example.com",
+      onOffer: "Left",
+      status: "ACTIVE",
+    });
+    assert.equal(roster.left, true);
+    assert.equal(roster.offer, null);
     const view = board(state, resolveAllowlist("*"));
     assert.equal(view.credited[0].callerId, "caller_left");
+    assert.equal(view.credited[0].offerKey, "kairo");
     assert.equal(view.credited[0].dials, 22);
     assert.equal(view.unmatched.length, 0);
   });

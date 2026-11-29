@@ -350,16 +350,16 @@ export default async function AdminPage({
                                 name="rosterStatus"
                                 defaultValue={row.rosterStatus ?? ""}
                               >
-                                <option value="">Not synced</option>
+                                <option value="">Not set</option>
                                 <option value="ACTIVE">Active</option>
+                                <option value="ONBOARDING">Onboarding</option>
                                 <option value="RAMP_UP">Ramp up</option>
                                 <option value="REACHED_OUT">Reached out</option>
-                                <option value="INACTIVE">Inactive</option>
                               </Select>
                             </div>
                           </div>
                           <p className="text-xs text-slate-400">
-                            Roster status is PAS FORM column I. On Offer is not used to mark someone as left.
+                            Column I onboarding status. Active, Onboarding, and Ramp up are on the floor. On Offer = Left means they left. Column I is not a Left flag.
                           </p>
                           <div className="grid gap-3 sm:grid-cols-3">
                             <div>

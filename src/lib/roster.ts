@@ -16,7 +16,8 @@ const NAME_ALIASES: Readonly<Record<string, string>> = {
   borhane: "bourhane.fetni7009@gmail.com",
 };
 
-export type RosterActivity = "ACTIVE" | "RAMP_UP" | "REACHED_OUT" | "INACTIVE";
+/** Column I dropdown. It never means the caller left. */
+export type OnboardingStatus = "ACTIVE" | "RAMP_UP" | "ONBOARDING" | "REACHED_OUT";
 
 export interface RosterRowInput {
   fullName?: string | null;
@@ -24,9 +25,9 @@ export interface RosterRowInput {
   email?: string | null;
   /** PAS FORM column E (PHONE NUMBER). Sometimes the real email. */
   phone?: string | null;
-  /** PAS FORM column G (On Offer). Never an active/left flag. */
+  /** PAS FORM column G (On Offer). The literal Left means they left that offer. */
   onOffer?: string | null;
-  /** PAS FORM column I, header "Column 1". */
+  /** PAS FORM column I, header "Column 1". Onboarding status only. */
   status?: string | null;
 }
 
@@ -34,7 +35,11 @@ export interface InterpretedRosterRow {
   name: string;
   stableEmail: string | null;
   offer: CanonicalOffer | null;
-  rosterStatus: RosterActivity;
+  /** Column I. Null when blank or not one of the dropdown values. */
+  rosterStatus: OnboardingStatus | null;
+  /** Column G is Left, ignoring case and surrounding whitespace. */
+  left: boolean;
+  /** On a real offer, and column I is Active, Ramp up, or Onboarding. */
   working: boolean;
 }
 
@@ -80,35 +85,48 @@ export function emailForNameAlias(value: string | null | undefined): string | nu
   return NAME_ALIASES[name] ?? null;
 }
 
-/** Column I only. Column G is the offer assignment, including the literal "Left", and is ignored here. */
-export function rosterActivity(status: string | null | undefined): RosterActivity {
-  const value = (status ?? "").trim().toUpperCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+/**
+ * Column I only. Blank and anything outside the dropdown, including the word Left, is not a status.
+ * Left is column G, not this field.
+ */
+export function onboardingStatus(status: string | null | undefined): OnboardingStatus | null {
+  const value = cleanText(status ?? "")
+    .toUpperCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
   if (value === "ACTIVE") return "ACTIVE";
   if (value === "RAMP UP") return "RAMP_UP";
+  if (value === "ONBOARDING") return "ONBOARDING";
   if (value === "REACHED OUT") return "REACHED_OUT";
-  return "INACTIVE";
+  return null;
 }
 
-export function isWorkingRosterStatus(status: RosterActivity | string | null | undefined): boolean {
-  const activity = typeof status === "string" && status !== "ACTIVE" && status !== "RAMP_UP"
-    ? rosterActivity(status)
-    : status;
-  return activity === "ACTIVE" || activity === "RAMP_UP";
+export function isFloorOnboardingStatus(status: OnboardingStatus | null): boolean {
+  return status === "ACTIVE" || status === "RAMP_UP" || status === "ONBOARDING";
+}
+
+/** Column G. "Left", " LEFT ", and "left" all count. A longer phrase does not. */
+export function isLeftOffer(value: string | null | undefined): boolean {
+  return cleanText(value ?? "").toLowerCase() === "left";
 }
 
 export function interpretRosterRow(row: RosterRowInput): InterpretedRosterRow {
   const fromEmail = normalizeEmail(row.email);
   const fromPhone = normalizeEmail(row.phone);
   const stableEmail = aliasEmail(fromEmail ?? fromPhone);
-  const offerLabel = row.onOffer?.trim() ?? "";
-  const offer = /^left$/i.test(offerLabel) ? null : canonicalizeOfferName(offerLabel);
-  const rosterStatus = rosterActivity(row.status);
+  const left = isLeftOffer(row.onOffer);
+  const offer = left ? null : canonicalizeOfferName(row.onOffer);
+  const rosterStatus = onboardingStatus(row.status);
+  // Blank column I is not active. On the 29 Nov 2026 roster every blank status
+  // was either no offer or On Offer already Left. Nobody on a live offer had a blank status.
+  const working = !left && offer !== null && isFloorOnboardingStatus(rosterStatus);
   return {
     name: row.fullName?.trim() || "Unknown",
     stableEmail,
     offer,
     rosterStatus,
-    working: isWorkingRosterStatus(rosterStatus),
+    left,
+    working,
   };
 }
 

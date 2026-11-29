@@ -7,7 +7,7 @@ import { requireAdminCaller } from "@/lib/requireAdminCaller";
 import { saveEodReport } from "@/lib/saveEodReport";
 import { parseRecordingLinks } from "@/lib/parseRecordingLinks";
 import { rebuildPerformanceDay } from "@/lib/rebuildPerformance";
-import { normalizeEmail, rosterActivity } from "@/lib/roster";
+import { normalizeEmail, onboardingStatus } from "@/lib/roster";
 
 export async function createCaller(formData: FormData) {
   await requireAdminCaller();
@@ -46,7 +46,7 @@ export async function updateCaller(formData: FormData) {
   const clientId = String(formData.get("clientId") ?? "") || null;
   const rosterEmail = normalizeEmail(String(formData.get("rosterEmail") ?? ""));
   const rosterStatusRaw = String(formData.get("rosterStatus") ?? "").trim();
-  const rosterStatus = rosterStatusRaw ? rosterActivity(rosterStatusRaw) : null;
+  const rosterStatus = onboardingStatus(rosterStatusRaw);
 
   if (!callerId) return;
 
