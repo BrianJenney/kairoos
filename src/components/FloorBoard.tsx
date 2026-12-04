@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Select } from "@/components/ui/FormControls";
 import { offerDisplayName } from "@/lib/offers";
-import { BOOKING_OUTCOMES, formatRate, type BookingOutcome, type LeaderboardEntry, type PerformanceLine, type UnmatchedLine } from "@/lib/metrics";
+import { BOOKING_OUTCOMES, formatRate, type BookingOutcome, type LeaderboardEntry, type OfferLeaderboard, type PerformanceLine, type UnmatchedLine } from "@/lib/metrics";
 import { outcomeLabel } from "@/lib/outcomes";
 
 export interface OutcomeBookingRow {
@@ -37,6 +37,8 @@ export function FloorBoard({
   hrefFor,
   performance,
   leaderboard,
+  bookedLeaderboard,
+  bookedByOffer,
   pilotLabel,
   yesterday,
   reconciledYesterday,
@@ -47,6 +49,8 @@ export function FloorBoard({
   hrefFor: (tab: "performance" | "leaderboard") => string;
   performance: PerformanceLine[];
   leaderboard: LeaderboardEntry[];
+  bookedLeaderboard: LeaderboardEntry[];
+  bookedByOffer: OfferLeaderboard[];
   pilotLabel: string;
   yesterday: string;
   reconciledYesterday: boolean;
@@ -73,8 +77,8 @@ export function FloorBoard({
           ))}
         </nav>
         <p className="max-w-xl text-xs text-slate-500">
-          {pilotLabel}. Dials and contacts come from end-of-day reports. Bookings come from handoff
-          forms. Shows and closes come from logged outcomes.
+          {pilotLabel}. Dials and contacts come from end-of-day reports. Booked calls come from
+          handoff forms. Shows and closes come from logged outcomes.
           {reconciledYesterday ? ` Yesterday (${yesterday}) was rebuilt from those sources.` : null}
         </p>
       </div>
@@ -84,9 +88,30 @@ export function FloorBoard({
           <PerformanceTable rows={performance} />
         </Card>
       ) : (
-        <Card>
-          <LeaderboardTable entries={leaderboard} />
-        </Card>
+        <div className="space-y-4">
+          <Card>
+            <h2 className="mb-3 text-lg font-semibold text-slate-900">Leaderboard</h2>
+            <LeaderboardTable entries={leaderboard} />
+          </Card>
+          <Card>
+            <h2 className="text-lg font-semibold text-slate-900">Booked calls</h2>
+            <p className="mb-3 text-sm text-slate-500">
+              Ranked by booked calls. A reschedule stays one booking, and the number typed on the end-of-day
+              form is not added again.
+            </p>
+            <LeaderboardTable entries={bookedLeaderboard} />
+          </Card>
+          {bookedByOffer.length > 1
+            ? bookedByOffer.map((board) => (
+                <Card key={board.offerKey}>
+                  <h2 className="mb-3 text-lg font-semibold text-slate-900">
+                    Booked calls · {offerDisplayName(board.offerKey)}
+                  </h2>
+                  <LeaderboardTable entries={board.entries} />
+                </Card>
+              ))
+            : null}
+        </div>
       )}
 
       {unmatched.length > 0 ? (

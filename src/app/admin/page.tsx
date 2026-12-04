@@ -3,7 +3,8 @@ import { auth } from "@clerk/nextjs/server";
 import { getCallerForCurrentUser } from "@/lib/getCallerForCurrentUser";
 import { prisma } from "@/lib/prisma";
 import { getFloorMetrics, listLoggableBookings } from "@/lib/floorMetrics";
-import { allowlistLabel } from "@/lib/offers";
+import { boardsFromLines } from "@/lib/metrics";
+import { OFFERS, allowlistLabel, offerByKey, resolveAllowlist } from "@/lib/offers";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Label, Select, TextInput } from "@/components/ui/FormControls";
@@ -26,7 +27,7 @@ import {
 export default async function AdminPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; tab?: string; board?: string }>;
+  searchParams: Promise<{ q?: string; tab?: string; board?: string; offer?: string }>;
 }) {
   await auth.protect();
   const caller = await getCallerForCurrentUser();
@@ -66,26 +67,23 @@ export default async function AdminPage({
     );
   }
 
-  const { q, tab: tabParam, board: boardParam } = await searchParams;
+  const { q, tab: tabParam, board: boardParam, offer: offerParam } = await searchParams;
   const tab = TABS.some((t) => t.id === tabParam) ? tabParam! : "overview";
   const board = boardParam === "leaderboard" ? "leaderboard" : "performance";
+  const offerKey = offerParam && offerByKey(offerParam) ? offerParam : null;
 
-  const showBoard = tab === "overview";
-  const [allPeople, payoutStructures, floor, bookings, clients, dialGroups] = await Promise.all([
+  const needsFloor = tab === "overview" || tab === "people";
+  const [allPeople, payoutStructures, floor, bookings, clients] = await Promise.all([
     prisma.caller.findMany({
       orderBy: { name: "asc" },
       include: { offerLinks: { select: { offerId: true } } },
     }),
     prisma.payoutStructure.findMany({ orderBy: { name: "asc" } }),
-    showBoard ? getFloorMetrics() : Promise.resolve(null),
-    showBoard ? listLoggableBookings(caller) : Promise.resolve([]),
+    needsFloor ? getFloorMetrics(new Date(), resolveAllowlist("*")) : Promise.resolve(null),
+    tab === "overview" ? listLoggableBookings(caller, resolveAllowlist("*")) : Promise.resolve([]),
     prisma.client.findMany({
       orderBy: { name: "asc" },
       include: { offers: { orderBy: { name: "asc" } } },
-    }),
-    prisma.eodSubmission.groupBy({
-      by: ["callerId"],
-      _sum: { dials: true },
     }),
   ]);
 
@@ -96,11 +94,16 @@ export default async function AdminPage({
     },
   });
 
-  const leaderboard = floor?.leaderboard ?? [];
+  const visibleLines = floor
+    ? floor.performance.filter((row) => !offerKey || row.offerKey === offerKey)
+    : [];
+  const boards = boardsFromLines(visibleLines);
   const dialsByCallerId = new Map(
-    dialGroups.flatMap((row) => (row.callerId ? [[row.callerId, row._sum.dials ?? 0] as const] : [])),
+    (floor?.leaderboard ?? []).flatMap((entry) =>
+      entry.callerId ? [[entry.callerId, entry.dials] as const] : [],
+    ),
   );
-  const totalDials = [...dialsByCallerId.values()].reduce((sum, dials) => sum + dials, 0);
+  const totalDials = boards.leaderboard.reduce((sum, entry) => sum + entry.dials, 0);
   const offerCount = clients.reduce((sum, c) => sum + c.offers.length, 0);
   const offerLabelById = new Map(
     clients.flatMap((c) => c.offers.map((o) => [o.id, `${c.name} — ${o.name}`] as const)),
@@ -171,19 +174,36 @@ export default async function AdminPage({
             <Stat label="Team members" value={callerCount} />
             <Stat label="Clients" value={clients.length} />
             <Stat label="Offers" value={offerCount} />
-            <Stat label="Total dials" value={totalDials.toLocaleString()} />
+            <Stat label={offerKey ? "Dials on this offer" : "Total dials"} value={totalDials.toLocaleString()} />
           </div>
           {floor ? (
+          <>
+          <form method="GET" className="flex items-end gap-2">
+            <input type="hidden" name="board" value={board} />
+            <Select name="offer" defaultValue={offerKey ?? ""} aria-label="Offer">
+              <option value="">All offers</option>
+              {OFFERS.map((offer) => (
+                <option key={offer.key} value={offer.key}>
+                  {offer.canonical}
+                </option>
+              ))}
+            </Select>
+            <Button type="submit" variant="secondary" size="sm">
+              Filter
+            </Button>
+          </form>
           <FloorBoard
             tab={board}
-            hrefFor={(next) => `/admin?board=${next}`}
-            performance={floor.performance}
-            leaderboard={leaderboard}
-            pilotLabel={allowlistLabel(floor.allowlist)}
+            hrefFor={(next) => `/admin?board=${next}${offerKey ? `&offer=${offerKey}` : ""}`}
+            performance={boards.performance}
+            leaderboard={boards.leaderboard}
+            bookedLeaderboard={boards.bookedLeaderboard}
+            bookedByOffer={boards.bookedByOffer}
+            pilotLabel={offerKey ? offerByKey(offerKey)?.canonical ?? offerKey : allowlistLabel(floor.allowlist)}
             yesterday={floor.yesterday}
             reconciledYesterday={floor.reconciledYesterday}
-            unmatched={floor.unmatched}
-            bookings={bookings.map((booking) => ({
+            unmatched={offerKey ? floor.unmatched.filter((row) => row.offerKey === offerKey) : floor.unmatched}
+            bookings={bookings.filter((booking) => !offerKey || booking.offerKey === offerKey).map((booking) => ({
               id: booking.id,
               offerKey: booking.offerKey,
               prospectName: booking.prospectName,
@@ -194,6 +214,7 @@ export default async function AdminPage({
               reportDate: booking.reportDate.toISOString().slice(0, 10),
             }))}
           />
+          </>
           ) : null}
         </>
       ) : null}
