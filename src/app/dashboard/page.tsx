@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/Card";
 import { Label, Select, TextInput, Textarea } from "@/components/ui/FormControls";
 import { getCallerForCurrentUser } from "@/lib/getCallerForCurrentUser";
 import { getFloorMetrics, listLoggableBookings } from "@/lib/floorMetrics";
-import { allowlistLabel } from "@/lib/offers";
+import { allowlistLabel, resolveAllowlist } from "@/lib/offers";
 import { prisma } from "@/lib/prisma";
 import { FloorBoard } from "@/components/FloorBoard";
 import { submitEod } from "@/app/dashboard/actions";
@@ -41,7 +41,7 @@ export default async function DashboardPage({
       orderBy: { reportDate: "desc" },
       take: 14,
     }),
-    getFloorMetrics(),
+    getFloorMetrics(new Date(), resolveAllowlist("*")),
     listLoggableBookings(caller),
   ]);
 
@@ -181,6 +181,8 @@ export default async function DashboardPage({
         hrefFor={(next) => `/dashboard?tab=${next}`}
         performance={floor.performance}
         leaderboard={floor.leaderboard}
+        bookedLeaderboard={floor.bookedLeaderboard}
+        bookedByOffer={floor.bookedByOffer}
         pilotLabel={allowlistLabel(floor.allowlist)}
         yesterday={floor.yesterday}
         reconciledYesterday={floor.reconciledYesterday}

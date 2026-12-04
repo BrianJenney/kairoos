@@ -3,13 +3,12 @@ import { dateFromIso, ljubljanaYesterday } from "@/lib/ljubljanaTime";
 import {
   aggregateDaily,
   applyReconciledSnapshot,
+  boardsFromLines,
   partitionDaily,
   summarizeUnmatched,
   sumPerformance,
-  toLeaderboard,
   type DailyPerformanceRow,
-  type LeaderboardEntry,
-  type PerformanceLine,
+  type FloorBoards,
   type UnmatchedLine,
 } from "@/lib/metrics";
 import { currentAllowlist, type OfferAllowlist } from "@/lib/offers";
@@ -45,18 +44,15 @@ const bookingSelect = {
   setter: { select: { name: true } },
 } as const;
 
-export interface FloorMetrics {
+export interface FloorMetrics extends FloorBoards {
   allowlist: OfferAllowlist;
   yesterday: string;
   reconciledYesterday: boolean;
   daily: DailyPerformanceRow[];
-  performance: PerformanceLine[];
-  leaderboard: LeaderboardEntry[];
   unmatched: UnmatchedLine[];
 }
 
-export async function getFloorMetrics(now = new Date()): Promise<FloorMetrics> {
-  const allowlist = currentAllowlist();
+export async function getFloorMetrics(now = new Date(), allowlist = currentAllowlist()): Promise<FloorMetrics> {
   const yesterday = ljubljanaYesterday(now);
   const yesterdayDate = dateFromIso(yesterday);
   const [eods, bookings, marker, snapshot] = await Promise.all([
@@ -68,14 +64,12 @@ export async function getFloorMetrics(now = new Date()): Promise<FloorMetrics> {
   const live = aggregateDaily(eods.map(eodToSource), bookings.map(bookingToSource));
   const merged = applyReconciledSnapshot(live, snapshot.map(snapshotToDaily), yesterday, Boolean(marker));
   const parts = partitionDaily(merged, allowlist);
-  const performance = sumPerformance(parts.credited);
   return {
     allowlist,
     yesterday,
     reconciledYesterday: Boolean(marker),
     daily: parts.credited,
-    performance,
-    leaderboard: toLeaderboard(performance),
+    ...boardsFromLines(sumPerformance(parts.credited)),
     unmatched: summarizeUnmatched(parts.unmatched),
   };
 }
@@ -85,8 +79,10 @@ export async function getLeaderboard() {
   return floor.leaderboard;
 }
 
-export async function listLoggableBookings(user: { role: string; email: string }) {
-  const allowlist = currentAllowlist();
+export async function listLoggableBookings(
+  user: { role: string; email: string },
+  allowlist = currentAllowlist(),
+) {
   const offerFilter = allowlist === "*" ? {} : { offerKey: { in: [...allowlist] } };
   const where =
     user.role === "ADMIN" || user.role === "CLOSER"

@@ -7,7 +7,9 @@ import { sendEodEmail } from "@/lib/email";
 import { saveEodReport } from "@/lib/saveEodReport";
 import { parseRecordingLinks } from "@/lib/parseRecordingLinks";
 import { outcomeLogDecision, parseOutcome } from "@/lib/outcomes";
+import { readMetricsForViewer } from "@/lib/readMetrics";
 import { rebuildPerformanceDay } from "@/lib/rebuildPerformance";
+import { asMetricsViewer, type MetricsSurface } from "@/lib/viewScope";
 
 export async function submitEod(formData: FormData) {
   const caller = await getCallerForCurrentUser();
@@ -87,4 +89,17 @@ export async function logBookingOutcome(formData: FormData) {
   revalidatePath("/dashboard");
   revalidatePath("/admin");
   revalidatePath("/client");
+}
+
+export async function readMetrics(
+  surface: MetricsSurface,
+  clientId?: string | null,
+  offerKey?: string | null,
+) {
+  const caller = await getCallerForCurrentUser();
+  return readMetricsForViewer(caller ? asMetricsViewer(caller.role, caller.clientId) : null, {
+    surface,
+    clientId: clientId ?? null,
+    offerKey: offerKey ?? null,
+  });
 }

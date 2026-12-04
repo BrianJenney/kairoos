@@ -186,7 +186,17 @@ export interface LeaderboardEntry {
   closeRate: number | null;
 }
 
-export function toLeaderboard(rows: readonly PerformanceLine[]): LeaderboardEntry[] {
+export type RankMetric = "dials" | "contacts" | "bookings" | "shows" | "closes";
+
+const RANK_TIE_BREAK: Record<RankMetric, readonly RankMetric[]> = {
+  closes: ["closes", "shows", "bookings", "dials"],
+  bookings: ["bookings", "shows", "closes", "dials"],
+  shows: ["shows", "closes", "bookings", "dials"],
+  dials: ["dials", "contacts", "bookings", "closes"],
+  contacts: ["contacts", "dials", "bookings", "closes"],
+};
+
+export function toLeaderboard(rows: readonly PerformanceLine[], rankBy: RankMetric = "closes"): LeaderboardEntry[] {
   const grouped = new Map<string, LeaderboardEntry>();
   for (const row of rows) {
     const existing = grouped.get(row.callerKey);
@@ -211,16 +221,65 @@ export function toLeaderboard(rows: readonly PerformanceLine[]): LeaderboardEntr
     existing.closes += row.closes;
     if (!existing.callerId && row.callerId) existing.callerId = row.callerId;
   }
+  const order = RANK_TIE_BREAK[rankBy];
   return [...grouped.values()]
     .map((entry) => ({ ...entry, closeRate: rate(entry.closes, entry.shows) }))
-    .sort(
-      (a, b) =>
-        b.closes - a.closes ||
-        b.shows - a.shows ||
-        b.bookings - a.bookings ||
-        b.dials - a.dials ||
-        a.name.localeCompare(b.name),
-    );
+    .sort((a, b) => {
+      for (const metric of order) {
+        const delta = b[metric] - a[metric];
+        if (delta !== 0) return delta;
+      }
+      return a.name.localeCompare(b.name);
+    });
+}
+
+export interface OfferLeaderboard {
+  offerKey: string;
+  entries: LeaderboardEntry[];
+}
+
+/** One ranking per offer. Callers are not summed across offers in these tables. */
+export function leaderboardsByOffer(
+  rows: readonly PerformanceLine[],
+  rankBy: RankMetric = "bookings",
+): OfferLeaderboard[] {
+  const keys = [...new Set(rows.map((row) => row.offerKey))].sort((a, b) => a.localeCompare(b));
+  return keys.map((offerKey) => ({
+    offerKey,
+    entries: toLeaderboard(
+      rows.filter((row) => row.offerKey === offerKey),
+      rankBy,
+    ),
+  }));
+}
+
+export interface FloorBoards {
+  performance: PerformanceLine[];
+  leaderboard: LeaderboardEntry[];
+  bookedLeaderboard: LeaderboardEntry[];
+  bookedByOffer: OfferLeaderboard[];
+}
+
+export function boardsFromLines(performance: readonly PerformanceLine[]): FloorBoards {
+  return {
+    performance: [...performance],
+    leaderboard: toLeaderboard(performance),
+    bookedLeaderboard: toLeaderboard(performance, "bookings"),
+    bookedByOffer: leaderboardsByOffer(performance, "bookings"),
+  };
+}
+
+export function totalActivity(rows: readonly PerformanceLine[]) {
+  return rows.reduce(
+    (sum, row) => ({
+      dials: sum.dials + row.dials,
+      contacts: sum.contacts + row.contacts,
+      bookings: sum.bookings + row.bookings,
+      shows: sum.shows + row.shows,
+      closes: sum.closes + row.closes,
+    }),
+    { dials: 0, contacts: 0, bookings: 0, shows: 0, closes: 0 },
+  );
 }
 
 export type UnmatchedReason = "unreadable-counts" | "missing-prospect" | "unknown-offer" | "unknown-caller" | "ambiguous-day";

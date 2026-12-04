@@ -1,12 +1,21 @@
 import Link from "next/link";
 import { auth } from "@clerk/nextjs/server";
+import { LeaderboardTable } from "@/components/LeaderboardTable";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Select } from "@/components/ui/FormControls";
 import { getCallerForCurrentUser } from "@/lib/getCallerForCurrentUser";
 import { getFloorMetrics } from "@/lib/floorMetrics";
-import { canonicalizeOfferName, offerAllowed } from "@/lib/offers";
+import { totalActivity } from "@/lib/metrics";
+import { offerDisplayName, resolveAllowlist } from "@/lib/offers";
 import { prisma } from "@/lib/prisma";
+import {
+  asMetricsViewer,
+  authorizeMetricsRead,
+  handleMetricsRead,
+  pageClientRequest,
+  type ScopeClient,
+} from "@/lib/viewScope";
 
 const PAGE_SIZE = 25;
 
@@ -17,50 +26,60 @@ export default async function ClientDashboardPage({
 }) {
   await auth.protect();
   const caller = await getCallerForCurrentUser();
-  const isAdmin = caller?.role === "ADMIN";
-  const isClientUser = caller?.role === "CLIENT" && Boolean(caller.clientId);
+  const viewer = caller ? asMetricsViewer(caller.role, caller.clientId) : null;
+  const isAdmin = viewer?.role === "ADMIN";
+  const isClientUser = viewer?.role === "CLIENT" && Boolean(viewer.clientId);
 
-  if (!caller || (!isAdmin && !isClientUser)) {
+  if (!viewer || (!isAdmin && !isClientUser)) {
     return (
       <div className="mx-auto max-w-lg px-6 py-16 text-center">
-        <h1 className="text-xl font-semibold text-slate-800">
-          Client access required
-        </h1>
-        <p className="mt-2 text-slate-600">
-          Ask your Kairoos contact to set up your account.
-        </p>
+        <h1 className="text-xl font-semibold text-slate-800">Client access required</h1>
+        <p className="mt-2 text-slate-600">Ask your Kairoos contact to set up your account.</p>
       </div>
     );
   }
 
   const { page: pageParam, clientId: clientIdParam } = await searchParams;
-  const allClients = isAdmin
-    ? await prisma.client.findMany({ orderBy: { name: "asc" } })
-    : [];
-  const clientId = isAdmin ? clientIdParam || allClients[0]?.id : caller.clientId!;
+  const floorPromise = getFloorMetrics(new Date(), resolveAllowlist("*"));
+  const catalogRows = await prisma.client.findMany({
+    where: isAdmin ? undefined : { id: viewer.clientId ?? "" },
+    orderBy: { name: "asc" },
+    include: { offers: { orderBy: { name: "asc" } } },
+  });
+  const catalog: ScopeClient[] = catalogRows.map((client) => ({
+    id: client.id,
+    name: client.name,
+    offers: client.offers,
+  }));
+  const gate = authorizeMetricsRead(viewer, pageClientRequest(viewer, clientIdParam ?? null), catalog);
 
-  if (isAdmin && !clientId) {
+  if (!gate.ok || gate.scope.kind !== "client") {
+    if (isAdmin && catalog.length === 0) {
+      return (
+        <div className="mx-auto max-w-lg px-6 py-16 text-center">
+          <h1 className="text-xl font-semibold text-slate-800">No clients yet</h1>
+          <p className="mt-2 text-slate-600">
+            Add a client in{" "}
+            <Link href="/admin" className="text-blue-600 hover:underline">
+              Admin
+            </Link>{" "}
+            to preview their dashboard.
+          </p>
+        </div>
+      );
+    }
     return (
       <div className="mx-auto max-w-lg px-6 py-16 text-center">
-        <h1 className="text-xl font-semibold text-slate-800">No clients yet</h1>
-        <p className="mt-2 text-slate-600">
-          Add a client in{" "}
-          <Link href="/admin" className="text-blue-600 hover:underline">
-            Admin
-          </Link>{" "}
-          to preview their dashboard.
-        </p>
+        <h1 className="text-xl font-semibold text-slate-800">Client access required</h1>
+        <p className="mt-2 text-slate-600">That client is not available on this login.</p>
       </div>
     );
   }
 
+  const clientId = gate.scope.clientId;
+  const client = catalogRows.find((row) => row.id === clientId) ?? null;
   const page = Math.max(1, Number(pageParam) || 1);
-  const weekAgo = new Date();
-  weekAgo.setDate(weekAgo.getDate() - 7);
-
-  const [client, offers, submissions, totalCount, totals, week, byOffer, teamLinks, byCaller] = await Promise.all([
-    prisma.client.findUnique({ where: { id: clientId } }),
-    prisma.offer.findMany({ where: { clientId }, orderBy: { name: "asc" } }),
+  const [submissions, totalCount, floor] = await Promise.all([
     prisma.eodSubmission.findMany({
       where: { clientId },
       include: { caller: true, offer: true },
@@ -69,79 +88,43 @@ export default async function ClientDashboardPage({
       take: PAGE_SIZE,
     }),
     prisma.eodSubmission.count({ where: { clientId } }),
-    prisma.eodSubmission.aggregate({
-      where: { clientId },
-      _sum: { dials: true, pickups: true, sets: true, leads: true },
-    }),
-    prisma.eodSubmission.aggregate({
-      where: { clientId, reportDate: { gte: weekAgo } },
-      _sum: { dials: true, sets: true, leads: true },
-    }),
-    prisma.eodSubmission.groupBy({
-      by: ["offerId"],
-      where: { clientId },
-      _sum: { dials: true, pickups: true, sets: true, leads: true },
-    }),
-    prisma.callerOffer.findMany({
-      where: { offer: { clientId } },
-      include: { caller: true, offer: true },
-    }),
-    prisma.eodSubmission.groupBy({
-      by: ["callerId"],
-      where: { clientId },
-      _sum: { dials: true, sets: true, leads: true },
-    }),
+    floorPromise,
   ]);
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-  const dials = totals._sum.dials ?? 0;
-  const pickups = totals._sum.pickups ?? 0;
-  const sets = totals._sum.sets ?? 0;
-  const leads = totals._sum.leads ?? 0;
-  const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toFixed(1)}%` : "—");
-  const clientKeys = [
-    ...new Set(
-      [client?.name, ...offers.map((offer) => offer.name)]
-        .map((name) => canonicalizeOfferName(name)?.key)
-        .filter((key): key is string => Boolean(key)),
-    ),
-  ];
-  const singleSource = clientKeys.length > 0 && clientKeys.every((key) => offerAllowed(key));
-  const floor = singleSource ? await getFloorMetrics() : null;
-  const sourced = floor?.performance.filter((row) => clientKeys.includes(row.offerKey)) ?? [];
-  const sourcedTotals = sourced.reduce(
-    (sum, row) => ({
-      dials: sum.dials + row.dials,
-      contacts: sum.contacts + row.contacts,
-      bookings: sum.bookings + row.bookings,
-      shows: sum.shows + row.shows,
-      closes: sum.closes + row.closes,
-    }),
-    { dials: 0, contacts: 0, bookings: 0, shows: 0, closes: 0 },
-  );
-  const offerName = new Map(offers.map((o) => [o.id, o.name]));
-  const totalsByCaller = new Map(byCaller.map((row) => [row.callerId, row._sum]));
-  const team = [...new Set(teamLinks.map((l) => l.caller.id))].map((id) => {
-    const mine = teamLinks.filter((l) => l.caller.id === id);
-    return { id, name: mine[0].caller.name, offers: mine.map((l) => l.offer.name), sums: totalsByCaller.get(id) };
+  const read = handleMetricsRead({
+    viewer,
+    request: pageClientRequest(viewer, clientIdParam ?? null),
+    clients: catalog,
+    lines: floor.performance,
   });
-  const pageLink = (target: number) =>
-    `/client?page=${target}${isAdmin ? `&clientId=${clientId}` : ""}`;
+  if (read.status !== 200 || read.body.clientId !== clientId) {
+    return (
+      <div className="mx-auto max-w-lg px-6 py-16 text-center">
+        <h1 className="text-xl font-semibold text-slate-800">Client access required</h1>
+        <p className="mt-2 text-slate-600">That client is not available on this login.</p>
+      </div>
+    );
+  }
+  const lines = read.body.performance;
+  const totals = read.body.totals;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toFixed(1)}%` : "—");
+  const pageLink = (target: number) => `/client?page=${target}${isAdmin ? `&clientId=${clientId}` : ""}`;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-blue-600">Client dashboard</p>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            {client?.name ?? "Your"} results
-          </h1>
-          <p className="text-sm text-slate-500">Everything our callers are doing across your offers.</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{client?.name ?? "Your"} results</h1>
+          <p className="text-sm text-slate-500">
+            The same end-of-day, handoff, and outcome numbers as the caller leaderboard, for this client only.
+          </p>
         </div>
-        {isAdmin && allClients.length > 0 ? (
+        {isAdmin && catalogRows.length > 0 ? (
           <form method="GET" className="flex items-end gap-2">
             <Select name="clientId" defaultValue={clientId} className="w-48" aria-label="Client">
-              {allClients.map((clientRow) => (
+              {catalogRows.map((clientRow) => (
                 <option key={clientRow.id} value={clientRow.id}>
                   {clientRow.name}
                 </option>
@@ -155,102 +138,82 @@ export default async function ClientDashboardPage({
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {floor ? (
-          <>
-            <Tile label="Dials" value={sourcedTotals.dials} sub="From end-of-day reports" />
-            <Tile label="Contacts" value={sourcedTotals.contacts} sub={`${pct(sourcedTotals.contacts, sourcedTotals.dials)} of dials`} />
-            <Tile label="Bookings" value={sourcedTotals.bookings} sub={`${sourcedTotals.shows} shows, from handoff forms`} />
-            <Tile label="Closes" value={sourcedTotals.closes} sub={`${pct(sourcedTotals.closes, sourcedTotals.shows)} of shows`} />
-          </>
-        ) : (
-          <>
-            <Tile label="Dials" value={dials} sub={`${week._sum.dials ?? 0} in the last 7 days`} />
-            <Tile label="Pickups" value={pickups} sub={`${pct(pickups, dials)} of dials`} />
-            <Tile label="Sets" value={sets} sub={`${week._sum.sets ?? 0} in the last 7 days`} />
-            <Tile label="Leads" value={leads} sub={`${pct(leads, pickups)} of pickups`} />
-          </>
-        )}
+        <Tile label="Dials" value={totals.dials} sub="From end-of-day reports" />
+        <Tile label="Contacts" value={totals.contacts} sub={`${pct(totals.contacts, totals.dials)} of dials`} />
+        <Tile label="Booked calls" value={totals.bookings} sub={`${totals.shows} shows, from handoff forms`} />
+        <Tile label="Closes" value={totals.closes} sub={`${pct(totals.closes, totals.shows)} of shows`} />
       </div>
 
-      {byOffer.filter((row) => row.offerId).length > 0 ? (
+      {gate.scope.offerKeys.length === 0 ? (
+        <Card className="p-4 text-sm text-slate-600">
+          This client name is not linked to a known offer, so there is nothing to rank yet.
+        </Card>
+      ) : (
         <section>
           <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">By offer</h2>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {byOffer
-              .filter((row) => row.offerId)
-              .map((row) => (
-                <Card key={row.offerId} className="p-4">
-                  <p className="font-medium text-slate-900">{offerName.get(row.offerId!) ?? "Offer"}</p>
+            {gate.scope.offerKeys.map((key) => {
+              const offerLines = lines.filter((row) => row.offerKey === key);
+              const offerTotals = totalActivity(offerLines);
+              return (
+                <Card key={key} className="p-4">
+                  <p className="font-medium text-slate-900">{offerDisplayName(key)}</p>
                   <dl className="mt-2 grid grid-cols-4 gap-2 text-center">
-                    {floor
-                      ? (["dials", "contacts", "bookings", "closes"] as const).map((key) => {
-                          const offerKey = canonicalizeOfferName(offerName.get(row.offerId!) ?? "")?.key;
-                          const value = sourced
-                            .filter((item) => item.offerKey === offerKey)
-                            .reduce((sum, item) => sum + item[key], 0);
-                          return (
-                            <div key={key}>
-                              <dd className="text-lg font-semibold tabular-nums text-slate-900">{value}</dd>
-                              <dt className="text-xs capitalize text-slate-400">{key}</dt>
-                            </div>
-                          );
-                        })
-                      : (["dials", "pickups", "sets", "leads"] as const).map((key) => (
-                          <div key={key}>
-                            <dd className="text-lg font-semibold tabular-nums text-slate-900">{row._sum[key] ?? 0}</dd>
-                            <dt className="text-xs capitalize text-slate-400">{key}</dt>
-                          </div>
-                        ))}
+                    {(
+                      [
+                        ["dials", offerTotals.dials],
+                        ["contacts", offerTotals.contacts],
+                        ["booked", offerTotals.bookings],
+                        ["closes", offerTotals.closes],
+                      ] as const
+                    ).map(([label, value]) => (
+                      <div key={label}>
+                        <dd className="text-lg font-semibold tabular-nums text-slate-900">{value}</dd>
+                        <dt className="text-xs capitalize text-slate-400">{label}</dt>
+                      </div>
+                    ))}
                   </dl>
                 </Card>
-              ))}
+              );
+            })}
           </div>
         </section>
-      ) : null}
+      )}
 
-      {team.length > 0 ? (
-        <section>
-          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">Your team</h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {team.map((member) => (
-              <Card key={member.id} className="p-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600">
-                    {member.name.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-slate-900">{member.name}</p>
-                    <p className="truncate text-xs text-slate-400">{member.offers.join(", ")}</p>
-                  </div>
-                </div>
-                <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
-                  {floor
-                    ? (["dials", "bookings", "closes"] as const).map((key) => (
-                        <div key={key}>
-                          <dd className="text-lg font-semibold tabular-nums text-slate-900">
-                            {sourced
-                              .filter((item) => item.callerId === member.id)
-                              .reduce((sum, item) => sum + item[key], 0)}
-                          </dd>
-                          <dt className="text-xs capitalize text-slate-400">{key}</dt>
-                        </div>
-                      ))
-                    : (["dials", "sets", "leads"] as const).map((key) => (
-                        <div key={key}>
-                          <dd className="text-lg font-semibold tabular-nums text-slate-900">{member.sums?.[key] ?? 0}</dd>
-                          <dt className="text-xs capitalize text-slate-400">{key}</dt>
-                        </div>
-                      ))}
-                </dl>
-              </Card>
-            ))}
-          </div>
-        </section>
-      ) : null}
+      <Card>
+        <h2 className="mb-1 text-lg font-semibold text-slate-900">Leaderboard</h2>
+        <p className="mb-3 text-sm text-slate-500">Callers on this client&apos;s offer only.</p>
+        <LeaderboardTable entries={read.body.leaderboard} />
+      </Card>
+
+      <Card>
+        <h2 className="text-lg font-semibold text-slate-900">Booked calls</h2>
+        <p className="mb-3 text-sm text-slate-500">
+          Ranked by booked calls from handoff forms. The end-of-day form&apos;s own booked count is not added.
+        </p>
+        <LeaderboardTable entries={read.body.bookedLeaderboard} />
+      </Card>
+
+      {read.body.bookedByOffer.length > 1
+        ? read.body.bookedByOffer.map((board) => (
+            <Card key={board.offerKey}>
+              <h2 className="mb-3 text-lg font-semibold text-slate-900">
+                Booked calls · {offerDisplayName(board.offerKey)}
+              </h2>
+              <LeaderboardTable entries={board.entries} />
+            </Card>
+          ))
+        : null}
 
       <Card className="p-0">
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <h2 className="text-lg font-semibold text-slate-900">Daily reports</h2>
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">End-of-day reports</h2>
+            <p className="text-sm text-slate-500">
+              Dials and contacts on these rows are the leaderboard source. EOD booked is the self-reported check
+              figure and is not the booked-call total.
+            </p>
+          </div>
           <span className="text-sm text-slate-400">{totalCount} total</span>
         </div>
         {submissions.length === 0 ? (
@@ -266,9 +229,8 @@ export default async function ClientDashboardPage({
                   <th className="px-3 py-2.5">Caller</th>
                   <th className="px-3 py-2.5">Offer</th>
                   <th className="px-3 py-2.5 text-right">Dials</th>
-                  <th className="px-3 py-2.5 text-right">Pickups</th>
-                  <th className="px-3 py-2.5 text-right">{floor ? "EOD booked" : "Sets"}</th>
-                  <th className="px-3 py-2.5 text-right">Leads</th>
+                  <th className="px-3 py-2.5 text-right">Contacts</th>
+                  <th className="px-3 py-2.5 text-right">EOD booked</th>
                   <th className="px-3 py-2.5">Notes</th>
                   <th className="px-5 py-2.5">Recordings</th>
                 </tr>
@@ -289,10 +251,9 @@ export default async function ClientDashboardPage({
                     <td className="whitespace-nowrap px-3 py-3">{submission.offer?.name ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{submission.dials}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{submission.pickups}</td>
-                    <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-900">
+                    <td className="px-3 py-3 text-right tabular-nums text-slate-400">
                       {submission.reportedBookings || submission.sets}
                     </td>
-                    <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-900">{submission.leads}</td>
                     <td className="max-w-xs px-3 py-3 text-slate-500">{submission.notes ?? "—"}</td>
                     <td className="px-5 py-3">
                       {submission.recordingLinks.length > 0 ? (
@@ -326,12 +287,18 @@ export default async function ClientDashboardPage({
             </span>
             <div className="flex gap-2">
               {page > 1 ? (
-                <Link href={pageLink(page - 1)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50">
+                <Link
+                  href={pageLink(page - 1)}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50"
+                >
                   ← Previous
                 </Link>
               ) : null}
               {page < totalPages ? (
-                <Link href={pageLink(page + 1)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50">
+                <Link
+                  href={pageLink(page + 1)}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50"
+                >
                   Next →
                 </Link>
               ) : null}
