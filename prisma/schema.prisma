@@ -13,6 +13,14 @@ enum CallerRole {
   CALLER
   ADMIN
   CLIENT
+  CLOSER
+}
+
+enum BookingOutcome {
+  SHOWED
+  NO_SHOW
+  CLOSED
+  LOST
 }
 
 model Client {
@@ -21,6 +29,7 @@ model Client {
   offers         Offer[]
   callers        Caller[]
   eodSubmissions EodSubmission[]
+  bookings       Booking[]
   createdAt      DateTime        @default(now())
 }
 
@@ -32,6 +41,7 @@ model Offer {
   callers        Caller[]
   callerLinks    CallerOffer[]
   eodSubmissions EodSubmission[]
+  bookings       Booking[]
   createdAt      DateTime        @default(now())
 }
 
@@ -46,24 +56,30 @@ model CallerOffer {
 }
 
 model Caller {
-  id                String   @id @default(cuid())
-  clerkUserId       String   @unique
+  id                String            @id @default(cuid())
+  clerkUserId       String            @unique
   name              String
-  email             String   @unique
-  role              CallerRole @default(CALLER)
-  dialTargetMinimum Int      @default(0)
-  dialTargetGoal    Int      @default(0)
+  email             String            @unique
+  role              CallerRole        @default(CALLER)
+  dialTargetMinimum Int               @default(0)
+  dialTargetGoal    Int               @default(0)
   payoutStructureId String?
-  payoutStructure   PayoutStructure? @relation(fields: [payoutStructureId], references: [id])
+  payoutStructure   PayoutStructure?  @relation(fields: [payoutStructureId], references: [id])
   clientId          String?
-  client            Client?  @relation(fields: [clientId], references: [id])
+  client            Client?           @relation(fields: [clientId], references: [id])
   // Deprecated: superseded by offerLinks. Kept so older deploys keep working; drop in a later migration.
   offerId           String?
-  offer             Offer?   @relation(fields: [offerId], references: [id])
+  offer             Offer?            @relation(fields: [offerId], references: [id])
+  // Stable inbox from the roster (PAS FORM column F, or E when F is not an email).
+  rosterEmail       String?
+  // PAS FORM column I ("Column 1"). Never derived from On Offer.
+  rosterStatus      String?
   offerLinks        CallerOffer[]
   eodSubmissions    EodSubmission[]
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  bookingsSet       Booking[]         @relation("BookingSetter")
+  outcomesLogged    Booking[]         @relation("BookingOutcomeLogger")
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
 }
 
 model PayoutStructure {
@@ -78,23 +94,99 @@ model PayoutStructure {
 }
 
 model EodSubmission {
-  id              String   @id @default(cuid())
-  callerId        String
-  caller          Caller   @relation(fields: [callerId], references: [id])
-  clientId        String?
-  client          Client?  @relation(fields: [clientId], references: [id])
-  offerId         String?
-  offer           Offer?   @relation(fields: [offerId], references: [id])
-  reportDate      DateTime
-  dials           Int
-  pickups         Int
-  sets            Int
-  leads           Int
-  notes           String?
-  recordingLinks  String[] @default([])
-  tallyResponseId String?  @unique
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id               String    @id @default(cuid())
+  callerId         String?
+  caller           Caller?   @relation(fields: [callerId], references: [id], onDelete: SetNull)
+  clientId         String?
+  client           Client?   @relation(fields: [clientId], references: [id])
+  offerId          String?
+  offer            Offer?    @relation(fields: [offerId], references: [id])
+  offerKey         String?
+  callerKey        String?
+  submitterEmail   String?
+  submitterName    String?
+  reportDate       DateTime
+  dials            Int
+  pickups          Int
+  sets             Int
+  reportedBookings Int       @default(0)
+  countsExcluded   Boolean   @default(false)
+  leads            Int
+  notes            String?
+  recordingLinks   String[]  @default([])
+  tallyResponseId  String?   @unique
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   @@unique([callerId, reportDate, offerId])
+  @@index([reportDate, offerKey])
+}
+
+// One row per Tally submission id. Retries and process restarts cannot count again.
+model ProcessedTallySubmission {
+  submissionId String   @id
+  formId       String
+  eventId      String?  @unique
+  kind         String
+  receivedAt   DateTime @default(now())
+}
+
+// One booked call. A later handoff for the same prospect and offer updates this row.
+model Booking {
+  id                String          @id @default(cuid())
+  tallySubmissionId String          @unique
+  formId            String
+  setterId          String?
+  setter            Caller?         @relation("BookingSetter", fields: [setterId], references: [id], onDelete: SetNull)
+  setterEmail       String?
+  setterName        String?
+  callerKey         String
+  offerId           String?
+  offer             Offer?          @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  clientId          String?
+  client            Client?         @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  offerKey          String
+  prospectEmail     String
+  prospectName      String?
+  appointmentText   String?
+  closerEmail       String?
+  closerName        String?
+  outcome           BookingOutcome?
+  outcomeLoggedAt   DateTime?
+  outcomeLoggedById String?
+  outcomeLoggedBy   Caller?         @relation("BookingOutcomeLogger", fields: [outcomeLoggedById], references: [id], onDelete: SetNull)
+  submittedAt       DateTime
+  reportDate        DateTime
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([offerKey, prospectEmail])
+  @@index([reportDate, offerKey])
+}
+
+// Materialized day, rebuilt from EOD rows and bookings. The 09:00 Ljubljana job marks yesterday reconciled.
+model DailyPerformance {
+  id               String   @id @default(cuid())
+  reportDate       DateTime
+  callerKey        String
+  callerId         String?
+  callerName       String
+  offerKey         String
+  dials            Int      @default(0)
+  contacts         Int      @default(0)
+  bookings         Int      @default(0)
+  shows            Int      @default(0)
+  closes           Int      @default(0)
+  reportedBookings Int      @default(0)
+  excluded         Boolean  @default(false)
+  rebuiltAt        DateTime @default(now())
+
+  @@unique([reportDate, callerKey, offerKey, excluded])
+  @@index([offerKey, reportDate])
+}
+
+model ReconciliationDay {
+  reportDate DateTime @id
+  rebuiltAt  DateTime @default(now())
+  rowCount   Int
 }

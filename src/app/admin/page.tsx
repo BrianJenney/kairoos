@@ -2,11 +2,12 @@ import Link from "next/link";
 import { auth } from "@clerk/nextjs/server";
 import { getCallerForCurrentUser } from "@/lib/getCallerForCurrentUser";
 import { prisma } from "@/lib/prisma";
-import { getLeaderboard } from "@/lib/leaderboard";
+import { getFloorMetrics, listLoggableBookings } from "@/lib/floorMetrics";
+import { allowlistLabel } from "@/lib/offers";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Label, Select, TextInput } from "@/components/ui/FormControls";
-import { LeaderboardTable } from "@/components/LeaderboardTable";
+import { FloorBoard } from "@/components/FloorBoard";
 import {
   claimFirstAdmin,
   createCaller,
@@ -25,7 +26,7 @@ import {
 export default async function AdminPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; tab?: string }>;
+  searchParams: Promise<{ q?: string; tab?: string; board?: string }>;
 }) {
   await auth.protect();
   const caller = await getCallerForCurrentUser();
@@ -65,19 +66,26 @@ export default async function AdminPage({
     );
   }
 
-  const { q, tab: tabParam } = await searchParams;
+  const { q, tab: tabParam, board: boardParam } = await searchParams;
   const tab = TABS.some((t) => t.id === tabParam) ? tabParam! : "overview";
+  const board = boardParam === "leaderboard" ? "leaderboard" : "performance";
 
-  const [allPeople, payoutStructures, leaderboard, clients] = await Promise.all([
+  const showBoard = tab === "overview";
+  const [allPeople, payoutStructures, floor, bookings, clients, dialGroups] = await Promise.all([
     prisma.caller.findMany({
       orderBy: { name: "asc" },
       include: { offerLinks: { select: { offerId: true } } },
     }),
     prisma.payoutStructure.findMany({ orderBy: { name: "asc" } }),
-    getLeaderboard(),
+    showBoard ? getFloorMetrics() : Promise.resolve(null),
+    showBoard ? listLoggableBookings(caller) : Promise.resolve([]),
     prisma.client.findMany({
       orderBy: { name: "asc" },
       include: { offers: { orderBy: { name: "asc" } } },
+    }),
+    prisma.eodSubmission.groupBy({
+      by: ["callerId"],
+      _sum: { dials: true },
     }),
   ]);
 
@@ -88,8 +96,11 @@ export default async function AdminPage({
     },
   });
 
-  const dialsByCallerId = new Map(leaderboard.map((entry) => [entry.callerId, entry.dials]));
-  const totalDials = leaderboard.reduce((sum, entry) => sum + entry.dials, 0);
+  const leaderboard = floor?.leaderboard ?? [];
+  const dialsByCallerId = new Map(
+    dialGroups.flatMap((row) => (row.callerId ? [[row.callerId, row._sum.dials ?? 0] as const] : [])),
+  );
+  const totalDials = [...dialsByCallerId.values()].reduce((sum, dials) => sum + dials, 0);
   const offerCount = clients.reduce((sum, c) => sum + c.offers.length, 0);
   const offerLabelById = new Map(
     clients.flatMap((c) => c.offers.map((o) => [o.id, `${c.name} — ${o.name}`] as const)),
@@ -162,10 +173,28 @@ export default async function AdminPage({
             <Stat label="Offers" value={offerCount} />
             <Stat label="Total dials" value={totalDials.toLocaleString()} />
           </div>
-          <Card>
-            <h2 className="mb-4 text-lg font-semibold text-slate-900">Leaderboard</h2>
-            <LeaderboardTable entries={leaderboard} />
-          </Card>
+          {floor ? (
+          <FloorBoard
+            tab={board}
+            hrefFor={(next) => `/admin?board=${next}`}
+            performance={floor.performance}
+            leaderboard={leaderboard}
+            pilotLabel={allowlistLabel(floor.allowlist)}
+            yesterday={floor.yesterday}
+            reconciledYesterday={floor.reconciledYesterday}
+            unmatched={floor.unmatched}
+            bookings={bookings.map((booking) => ({
+              id: booking.id,
+              offerKey: booking.offerKey,
+              prospectName: booking.prospectName,
+              prospectEmail: booking.prospectEmail,
+              setterName: booking.setter?.name ?? booking.setterName,
+              appointmentText: booking.appointmentText,
+              outcome: booking.outcome,
+              reportDate: booking.reportDate.toISOString().slice(0, 10),
+            }))}
+          />
+          ) : null}
         </>
       ) : null}
 
@@ -294,7 +323,44 @@ export default async function AdminPage({
                           className="space-y-4"
                         >
                           <input type="hidden" name="callerId" value={row.id} />
-                          <input type="hidden" name="role" value={row.role} />
+                          <div className="grid gap-3 sm:grid-cols-3">
+                            <div>
+                              <Label htmlFor={`role-${row.id}`}>Role</Label>
+                              <Select id={`role-${row.id}`} name="role" defaultValue={row.role}>
+                                <option value="CALLER">Caller</option>
+                                <option value="CLOSER">Closer</option>
+                                <option value="ADMIN">Admin</option>
+                                <option value="CLIENT">Client</option>
+                              </Select>
+                            </div>
+                            <div>
+                              <Label htmlFor={`roster-email-${row.id}`}>Roster email</Label>
+                              <TextInput
+                                id={`roster-email-${row.id}`}
+                                name="rosterEmail"
+                                type="email"
+                                defaultValue={row.rosterEmail ?? ""}
+                                placeholder="PAS FORM email"
+                              />
+                            </div>
+                            <div>
+                              <Label htmlFor={`roster-status-${row.id}`}>Roster status</Label>
+                              <Select
+                                id={`roster-status-${row.id}`}
+                                name="rosterStatus"
+                                defaultValue={row.rosterStatus ?? ""}
+                              >
+                                <option value="">Not set</option>
+                                <option value="ACTIVE">Active</option>
+                                <option value="ONBOARDING">Onboarding</option>
+                                <option value="RAMP_UP">Ramp up</option>
+                                <option value="REACHED_OUT">Reached out</option>
+                              </Select>
+                            </div>
+                          </div>
+                          <p className="text-xs text-slate-400">
+                            Column I onboarding status. Active, Onboarding, and Ramp up are on the floor. On Offer = Left means they left. Column I is not a Left flag.
+                          </p>
                           <div className="grid gap-3 sm:grid-cols-3">
                             <div>
                               <Label htmlFor={`min-${row.id}`}>Min dials</Label>
@@ -661,7 +727,7 @@ const TABS = [
   { id: "access", label: "Admins" },
 ];
 
-const ROLE_TONE = { ADMIN: "violet", CALLER: "slate", CLIENT: "green" } as const;
+const ROLE_TONE = { ADMIN: "violet", CALLER: "slate", CLIENT: "green", CLOSER: "blue" } as const;
 
 const TONES = {
   slate: "bg-slate-100 text-slate-700",

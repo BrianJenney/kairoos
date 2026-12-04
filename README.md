@@ -32,7 +32,17 @@ npx prisma generate --config prisma7.config.ts
 npm run build
 ```
 
-On Vercel, set the build command to `npx prisma generate --config prisma7.config.ts && npm run build` because generated Prisma files are excluded from Git. Database migrations are a separate, reviewed step. The repository does not currently define a test script.
+On Vercel, set the build command to `npx prisma generate --config prisma7.config.ts && npm run build` because generated Prisma files are excluded from Git. Database migrations are a separate, reviewed step.
+
+```sh
+npm test
+```
+
+## Metrics rollout
+
+Dials and contacts come from end-of-day reports. Bookings come from the handoff forms. Shows and closes come from the Log outcome button. Until `METRICS_OFFER_ALLOWLIST` is `*`, Caller Performance and the Leaderboard include only the pilot offer, Yummy Image Media. Submissions that cannot be credited (unknown caller, unknown offer, unreadable counts, or a handoff with no prospect email) stay on the Needs a match list and are not added to anyone's totals.
+
+The hourly Vercel cron calls `/api/cron/reconcile`. That route rebuilds yesterday from the stored reports at 09:00 Europe/Ljubljana, including across daylight saving time. Set `CRON_SECRET` in the production environment. Apply `prisma migrate deploy` before the new columns are used. Point the three Tally form webhooks at `/api/tally-webhook?secret=...` so submissions land here.
 
 ## Current calendar status
 
