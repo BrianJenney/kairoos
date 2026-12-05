@@ -46,7 +46,9 @@ The hourly Vercel cron calls `/api/cron/reconcile`. That route rebuilds yesterda
 
 ## Client and caller directory
 
-The list of clients and callers is private, so it lives in the `KAIROOS_DIRECTORY` environment variable, not in the code. The app does not start without it. It is one JSON object:
+The list of clients, caller name matches and Tally form ids is private, so it is not in the code. Admins edit it in the app at **Admin → Client directory**. It is saved in the database (`AppSetting` table, key `directory`), and each server picks up changes within 30 seconds.
+
+`KAIROOS_DIRECTORY` is the fallback: one line of JSON with the same shape, used until the first save from the admin page, or if the database cannot be read. The app does not start without one of the two.
 
 ```json
 {
@@ -70,12 +72,7 @@ The list of clients and callers is private, so it lives in the `KAIROOS_DIRECTOR
 }
 ```
 
-- `offers`: one entry per client. `aliases` are what people type in form dropdowns and the roster, lowercase with punctuation removed. `emails` and `domains` match the client inbox typed on the handoff form.
-- `pilotOfferKey`: the offer used when `METRICS_OFFER_ALLOWLIST` is unset.
-- `callerEmailAliases` and `callerNameAliases`: map a form email or a lowercase name to the caller's roster email when they are the same person.
-- `tallyForms`: Tally form ids for each kind of submission. `playerHandoff` is the handoff form that uses player fields and always belongs to one offer.
-
-To add a client or an alias, edit the variable in Vercel (Settings → Environment Variables) and redeploy. Tests use made-up data from `src/lib/testDirectory.ts`.
+The `AppSetting` table is created by its migration or, if that has not been applied yet, on the first save. Tests use made-up data from `src/lib/testDirectory.ts`.
 
 ## Current calendar status
 

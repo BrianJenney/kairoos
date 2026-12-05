@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { refreshDirectory } from "@/lib/directoryStore";
 import { ingestTallyPayload } from "@/lib/tallyIngest";
 import { secretsMatch } from "@/lib/secrets";
 
@@ -7,6 +8,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  await refreshDirectory();
   let payload: unknown;
   try {
     payload = await request.json();

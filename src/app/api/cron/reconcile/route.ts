@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { refreshDirectory } from "@/lib/directoryStore";
 import { dateFromIso, ljubljanaYesterday, shouldRebuildYesterday } from "@/lib/ljubljanaTime";
 import { prisma } from "@/lib/prisma";
 import { rebuildPerformanceDay } from "@/lib/rebuildPerformance";
@@ -14,6 +15,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  await refreshDirectory();
   const now = new Date();
   const yesterday = ljubljanaYesterday(now);
   const marker = await prisma.reconciliationDay.findUnique({
