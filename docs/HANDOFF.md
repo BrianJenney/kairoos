@@ -2,9 +2,9 @@
 
 Prepared November 2, 2026, from the local Kairoos checkout.
 
-- Recipient: Tian (T), `tian@kairoscales.com`, supplied by Brian.
+- Recipient: Tian (T), supplied by Brian.
 - Existing deployed app: https://kairoos-seven.vercel.app/client, supplied by Brian. Transfer this existing project rather than creating a replacement deployment.
-- GitHub repository: https://github.com/BrianJenney/kairoos (private). Invite Tian at `tian@kairoscales.com`; this collaborator invitation is separate from an ownership transfer.
+- GitHub repository: https://github.com/BrianJenney/kairoos Invite Tian as a collaborator; this collaborator invitation is separate from an ownership transfer.
 - Still needed for ownership transfer: Tian's confirmed GitHub username/organization and destination Vercel team.
 
 ## Current state
@@ -63,6 +63,7 @@ Prefer retaining the existing database and Clerk application under the correct o
 | `RESEND_API_KEY` | Resend account API keys | Optional EOD email; scope the sending key appropriately |
 | `EOD_EMAIL_FROM` | Sender address on a Resend-verified domain | Optional EOD email; set explicitly rather than leaving blank |
 | `TALLY_WEBHOOK_SECRET` | Generate a strong random secret | Optional Tally integration; match the configured webhook URL |
+| `KAIROOS_DIRECTORY` | Private JSON of clients, caller aliases and Tally form ids; see README | Required; the app does not start without it |
 
 T does **not** need a Vercel API token or a GitHub personal access token just to own and deploy through the dashboard/Git integration. Calendar credentials are additional and depend on the selected provider; see the calendar guide.
 

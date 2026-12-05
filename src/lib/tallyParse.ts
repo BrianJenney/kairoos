@@ -1,11 +1,9 @@
 import { ljubljanaDate } from "@/lib/ljubljanaTime";
 import { cleanText } from "@/lib/text";
+import { directory } from "@/lib/directory";
 
 const MAX_DAILY_COUNT = 100_000;
 
-export const EOD_FORM_ID = "Y5XvbB";
-export const HANDOFF_FORM_ID = "kbdBoe";
-export const RICFIT_FORM_ID = "PR9p9P";
 
 export interface ParsedEod {
   name: string | null;
@@ -157,8 +155,9 @@ function parseSubmittedAt(value: unknown, now: Date): Date {
 }
 
 function detectKind(formId: string, fields: Map<string, unknown>): "eod" | "handoff" | "ignored" {
-  if (formId === EOD_FORM_ID) return "eod";
-  if (formId === HANDOFF_FORM_ID || formId === RICFIT_FORM_ID) return "handoff";
+  const forms = directory().tallyForms;
+  if (forms.eod.includes(formId)) return "eod";
+  if (forms.handoff.includes(formId) || forms.playerHandoff?.formId === formId) return "handoff";
   if (fields.has("dials today") || fields.has("dials") || fields.has("name of the company")) return "eod";
   if (
     fields.has("prospect's email") ||
@@ -192,16 +191,17 @@ function parseEod(fields: Map<string, unknown>): ParsedEod {
 }
 
 function parseHandoff(formId: string, fields: Map<string, unknown>): ParsedHandoff {
-  const ricfit = formId === RICFIT_FORM_ID || fields.has("player's email") || fields.has("closer's email");
+  const playerForm = directory().tallyForms.playerHandoff;
+  const player = formId === playerForm?.formId || fields.has("player's email") || fields.has("closer's email");
   const timezone = textAt(fields, "prospect's time zone");
   const when = textAt(fields, "date and time");
   return {
-    setterName: textAt(fields, "your name") ?? (ricfit ? null : textAt(fields, "name")),
+    setterName: textAt(fields, "your name") ?? (player ? null : textAt(fields, "name")),
     setterEmail: textAt(fields, "your email"),
-    clientEmail: ricfit ? null : textAt(fields, "client's email"),
-    impliedOffer: ricfit ? "RicFit" : null,
-    prospectName: ricfit ? textAt(fields, "player's name") : textAt(fields, "prospect's name"),
-    prospectEmail: ricfit ? textAt(fields, "player's email") : textAt(fields, "prospect's email"),
+    clientEmail: player ? null : textAt(fields, "client's email"),
+    impliedOffer: player ? (playerForm?.offer ?? null) : null,
+    prospectName: player ? textAt(fields, "player's name") : textAt(fields, "prospect's name"),
+    prospectEmail: player ? textAt(fields, "player's email") : textAt(fields, "prospect's email"),
     appointmentText: [when, timezone].filter(Boolean).join(" ") || null,
     closerName: textAt(fields, "closer's name"),
     closerEmail: textAt(fields, "closer's email"),
