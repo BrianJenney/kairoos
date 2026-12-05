@@ -1,7 +1,9 @@
 import { currentUser } from "@clerk/nextjs/server";
 import { prisma } from "@/lib/prisma";
+import { refreshDirectory } from "@/lib/directoryStore";
 
 export async function getCallerForCurrentUser() {
+  await refreshDirectory();
   const user = await currentUser();
   if (!user) return null;
 

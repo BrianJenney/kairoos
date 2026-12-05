@@ -26,6 +26,7 @@ export interface Directory {
 export const DIRECTORY_ENV = "KAIROOS_DIRECTORY";
 
 let override: Directory | null = null;
+let stored: Directory | null = null;
 let cached: { raw: string; directory: Directory } | null = null;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -106,14 +107,29 @@ export function parseDirectory(raw: string): Directory {
   };
 }
 
-export function directory(): Directory {
-  if (override) return override;
+export function directoryFromEnv(): Directory | null {
   const raw = process.env[DIRECTORY_ENV];
-  if (!raw?.trim()) {
-    throw new Error(`${DIRECTORY_ENV} is not set. See README: Client and caller directory.`);
-  }
+  if (!raw?.trim()) return null;
   if (cached?.raw !== raw) cached = { raw, directory: parseDirectory(raw) };
   return cached.directory;
+}
+
+export function directory(): Directory {
+  if (override) return override;
+  if (stored) return stored;
+  const fromEnv = directoryFromEnv();
+  if (!fromEnv) {
+    throw new Error(`No client directory is saved and ${DIRECTORY_ENV} is not set. See README.`);
+  }
+  return fromEnv;
+}
+
+export function setStoredDirectory(next: Directory | null): void {
+  stored = next;
+}
+
+export function hasStoredDirectory(): boolean {
+  return stored !== null;
 }
 
 export function overrideDirectory(next: Directory | null): void {

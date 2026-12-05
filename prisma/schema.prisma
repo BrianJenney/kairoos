@@ -190,3 +190,9 @@ model ReconciliationDay {
   rebuiltAt  DateTime @default(now())
   rowCount   Int
 }
+
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
