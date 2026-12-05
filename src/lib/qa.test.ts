@@ -12,7 +12,7 @@ import {
   type DailySourceBooking,
   type DailySourceEod,
 } from "./metrics";
-import { canonicalizeOfferName, offerFromClientEmail, PILOT_OFFER_KEY, resolveAllowlist } from "./offers";
+import { canonicalizeOfferName, offerFromClientEmail, resolveAllowlist } from "./offers";
 import { outcomeLogDecision } from "./outcomes";
 import { eodToSource } from "./performanceSource";
 import { interpretRosterRow, matchCaller, type DirectoryEntry } from "./roster";
@@ -20,6 +20,7 @@ import { secretsMatch } from "./secrets";
 import { applyParsed, bookingKey, emptyFold, setOutcome, type FoldState } from "./tallyFold";
 import { overlapsRecorded, parseCount, parseTallyPayload, recordedIds } from "./tallyParse";
 import { conflictAction, pickLegacyEod } from "./uniqueViolation";
+import { PILOT_OFFER_KEY } from "./testDirectory";
 
 const directory: DirectoryEntry[] = [
   {
@@ -86,7 +87,7 @@ function eod(id: string, fields: Record<string, unknown>, at = "2026-11-24T19:50
     eventId: `evt_${id}`,
     data: {
       submissionId: id,
-      formId: "Y5XvbB",
+      formId: "EodF01",
       createdAt: at,
       fields: Object.entries(fields).map(([label, value]) => ({ label, value })),
     },
@@ -102,7 +103,7 @@ function handoff(
     eventId: `evt_${id}`,
     data: {
       submissionId: id,
-      formId: "kbdBoe",
+      formId: "HndF01",
       createdAt: at,
       fields: Object.entries(fields).map(([label, value]) => ({ label, value })),
     },
@@ -115,7 +116,7 @@ describe("replayed and malformed Tally deliveries", () => {
     ingest(state, eod("eod_1", {
       NAME: "Alex Setter",
       "YOUR EMAIL": "alex.setter@example.com",
-      "NAME OF THE COMPANY": ["YUMMY IMAGE MEDIA"],
+      "NAME OF THE COMPANY": ["SUNNY IMAGE MEDIA"],
       "DIALS TODAY": 100,
       "CONTACTS TODAY": 10,
       "CALLS BOOKED TODAY": 4,
@@ -123,7 +124,7 @@ describe("replayed and malformed Tally deliveries", () => {
     assert.equal(ingest(state, eod("eod_1", {
       NAME: "Alex Setter",
       "YOUR EMAIL": "alex.setter@example.com",
-      "NAME OF THE COMPANY": ["YUMMY IMAGE MEDIA"],
+      "NAME OF THE COMPANY": ["SUNNY IMAGE MEDIA"],
       "DIALS TODAY": 999,
       "CONTACTS TODAY": 999,
       "CALLS BOOKED TODAY": 9,
@@ -139,7 +140,7 @@ describe("replayed and malformed Tally deliveries", () => {
     ingest(state, eod("eod_good", {
       NAME: "Alex Setter",
       "YOUR EMAIL": "alex.setter@example.com",
-      "NAME OF THE COMPANY": "Yummy Media",
+      "NAME OF THE COMPANY": "Sunny Media",
       "DIALS TODAY": "1,200",
       "CONTACTS TODAY": 30,
       "CALLS BOOKED TODAY": "",
@@ -147,7 +148,7 @@ describe("replayed and malformed Tally deliveries", () => {
     ingest(state, eod("eod_bad", {
       NAME: "Alex Setter",
       "YOUR EMAIL": "alex.setter@example.com",
-      "NAME OF THE COMPANY": "Yummy Media",
+      "NAME OF THE COMPANY": "Sunny Media",
       "DIALS TODAY": "120 dials",
       "CONTACTS TODAY": -4,
       "CALLS BOOKED TODAY": 1.5,
@@ -165,7 +166,7 @@ describe("replayed and malformed Tally deliveries", () => {
     ingest(state, eod("eod_space", {
       NAME: "Alex\u200B Setter",
       "YOUR EMAIL": "\u00A0Alex.Setter@Example.com\u200B",
-      "NAME OF THE COMPANY": "YUMMY\u00A0IMAGE\u00A0MEDIA",
+      "NAME OF THE COMPANY": "SUNNY\u00A0IMAGE\u00A0MEDIA",
       "DIALS TODAY": 10,
       "CONTACTS TODAY": 2,
     }));
@@ -174,8 +175,8 @@ describe("replayed and malformed Tally deliveries", () => {
     assert.equal(view.credited[0].callerId, "caller_alex");
     assert.equal(view.credited[0].offerKey, PILOT_OFFER_KEY);
     assert.equal(view.unmatched.length, 0);
-    assert.equal(canonicalizeOfferName("  yUmMy   media  ")?.key, PILOT_OFFER_KEY);
-    assert.equal(offerFromClientEmail("skool@yummyimagemedia.com\u00A0")?.key, PILOT_OFFER_KEY);
+    assert.equal(canonicalizeOfferName("  sUnNy   media  ")?.key, PILOT_OFFER_KEY);
+    assert.equal(offerFromClientEmail("community@sunnyimagemedia.example\u00A0")?.key, PILOT_OFFER_KEY);
   });
 });
 
@@ -185,7 +186,7 @@ describe("unmatched queue", () => {
     ingest(state, eod("eod_unknown_person", {
       NAME: "Alex Setter Jr",
       "YOUR EMAIL": "not-on-roster@example.com",
-      "NAME OF THE COMPANY": ["Yummy Image Media"],
+      "NAME OF THE COMPANY": ["Sunny Image Media"],
       "DIALS TODAY": 50,
       "CONTACTS TODAY": 5,
     }));
@@ -238,32 +239,32 @@ describe("bookings, reschedules, and outcomes", () => {
     const state = emptyFold();
     ingest(state, handoff("book_1", {
       "Prospect's email": "Jordan@ExampleJeweler.com",
-      "Client’s email": "skool@yummyimagemedia.com",
+      "Client’s email": "community@sunnyimagemedia.example",
       "Your email": "alex.setter@example.com",
       "Date and Time ": "Any",
     }));
     setOutcome(state, bookingKey(PILOT_OFFER_KEY, "jordan@examplejeweler.com"), "CLOSED");
     ingest(state, handoff("book_2", {
       "Prospect's email": "jordan@examplejeweler.com",
-      "Client's email": "skool@yummyimagemedia.com",
+      "Client's email": "community@sunnyimagemedia.example",
       "Your email": "alex.setter@example.com",
       "Date and Time ": "Wednesday 2nd December 2pm PST",
     }));
     ingest(state, handoff("book_other", {
       "Prospect's email": "other.person@example.com",
-      "Client's email": "skool@yummyimagemedia.com",
+      "Client's email": "community@sunnyimagemedia.example",
       "Your email": "alex.setter@example.com",
       "Date and Time ": "",
     }));
     ingest(state, handoff("book_no_email", {
       "Prospect's email": " ",
-      "Client's email": "skool@yummyimagemedia.com",
+      "Client's email": "community@sunnyimagemedia.example",
       "Your email": "alex.setter@example.com",
       "Date and Time ": "Any",
     }));
-    ingest(state, handoff("book_ricfit_offer", {
+    ingest(state, handoff("book_gymfit_offer", {
       "Prospect's email": "jordan@examplejeweler.com",
-      "Client's email": "tobi@ricfittraining.com",
+      "Client's email": "coach@gymfittraining.example",
       "Your email": "alex.setter@example.com",
     }));
     const booking = state.bookings.get(bookingKey(PILOT_OFFER_KEY, "jordan@examplejeweler.com"));
@@ -274,16 +275,16 @@ describe("bookings, reschedules, and outcomes", () => {
     assert.equal(pilot.credited[0].bookings, 2);
     assert.equal(pilot.credited[0].closes, 1);
     assert.equal(pilot.unmatched.some((row) => row.reason === "missing-prospect"), true);
-    assert.equal(pilot.parts.held.some((row) => row.offerKey === "ricfit" && row.bookings === 1), true);
+    assert.equal(pilot.parts.held.some((row) => row.offerKey === "gymfit" && row.bookings === 1), true);
     const opened = board(state, resolveAllowlist("*"));
-    assert.equal(opened.credited.some((row) => row.offerKey === "ricfit" && row.bookings === 1), true);
+    assert.equal(opened.credited.some((row) => row.offerKey === "gymfit" && row.bookings === 1), true);
   });
 
   it("replaces an outcome instead of stacking shows and closes", () => {
     const state = emptyFold();
     ingest(state, handoff("book_1", {
       "Prospect's email": "jordan@examplejeweler.com",
-      "Client's email": "anthony@yummyimagemedia.com",
+      "Client's email": "owner@sunnyimagemedia.example",
       "Your email": "alex.setter@example.com",
     }));
     const key = bookingKey(PILOT_OFFER_KEY, "jordan@examplejeweler.com");
@@ -306,8 +307,8 @@ describe("bookings, reschedules, and outcomes", () => {
     assert.equal(outcomeLogDecision({ role: "CALLER", email: "alex.setter@example.com" }, booking), "forbidden");
     assert.equal(outcomeLogDecision({ role: "CALLER", email: "alex.closer@example.com" }, booking), "allowed");
     assert.equal(outcomeLogDecision({ role: "CALLER", email: "alex.setter@example.com" }, { closerEmail: null }), "forbidden");
-    assert.equal(outcomeLogDecision({ role: "CLOSER", email: "hunter@example.com" }, { closerEmail: null }), "allowed");
-    assert.equal(outcomeLogDecision({ role: "ADMIN", email: "tian@kairoscales.com" }, booking), "allowed");
+    assert.equal(outcomeLogDecision({ role: "CLOSER", email: "quinn@example.com" }, { closerEmail: null }), "allowed");
+    assert.equal(outcomeLogDecision({ role: "ADMIN", email: "founder@kairo.example" }, booking), "allowed");
     assert.equal(outcomeLogDecision({ role: "CALLER", email: "alex.closer@example.com" }, null), "forbidden");
   });
 });
@@ -361,8 +362,8 @@ describe("secrets, legacy rows, and reconciliation", () => {
       sets: 3,
       reportedBookings: 0,
       caller: { name: "Alex Setter", email: "alex.setter@example.com", rosterEmail: null },
-      offer: { name: "Yummy Media" },
-      client: { name: "Yummy Image Media" },
+      offer: { name: "Sunny Media" },
+      client: { name: "Sunny Image Media" },
     });
     const parts = partitionDaily(aggregateDaily([legacy], []), resolveAllowlist(undefined));
     assert.equal(parts.credited[0].dials, 40);

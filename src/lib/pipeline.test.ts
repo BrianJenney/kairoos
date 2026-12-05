@@ -13,13 +13,13 @@ import {
   canonicalizeOfferName,
   offerAllowed,
   offerFromClientEmail,
-  PILOT_OFFER_KEY,
   resolveAllowlist,
 } from "./offers";
 import { canLogOutcome } from "./outcomes";
 import { interpretRosterRow, matchCaller, type DirectoryEntry } from "./roster";
 import { applyParsed, bookingKey, emptyFold, setOutcome, type FoldState } from "./tallyFold";
 import { parseTallyPayload } from "./tallyParse";
+import { PILOT_OFFER_KEY } from "./testDirectory";
 
 const directory: DirectoryEntry[] = [
   {
@@ -30,16 +30,16 @@ const directory: DirectoryEntry[] = [
     rosterStatus: "ACTIVE",
   },
   {
-    id: "caller_claudia",
-    name: "Claudia Diaconu",
-    email: "claudiaeleven@proton.me",
+    id: "caller_rebecca",
+    name: "Rebecca Smithee",
+    email: "rebeccaeleven@mail.example",
     rosterEmail: null,
     rosterStatus: "ACTIVE",
   },
   {
-    id: "caller_fetni",
-    name: "Fetni Bourhane",
-    email: "bourhane.fetni7009@gmail.com",
+    id: "caller_ostra",
+    name: "Ostra Marcelin",
+    email: "marcelin.ostra7009@mail.example",
     rosterEmail: null,
     rosterStatus: "ACTIVE",
   },
@@ -83,18 +83,18 @@ function sources(state: FoldState): { eods: DailySourceEod[]; bookings: DailySou
   };
 }
 
-function yummyEod(submissionId: string, dials = 120) {
+function sunnyEod(submissionId: string, dials = 120) {
   return {
     eventId: `evt_${submissionId}`,
     createdAt: "2026-11-24T19:50:37.000Z",
     data: {
       submissionId,
-      formId: "Y5XvbB",
+      formId: "EodF01",
       createdAt: "2026-11-24T19:50:37.000Z",
       fields: [
         { label: "NAME", value: "Alex Setter" },
         { label: "YOUR EMAIL", value: "alex.setter@example.com" },
-        { label: "NAME OF THE COMPANY", value: ["YUMMY IMAGE MEDIA"] },
+        { label: "NAME OF THE COMPANY", value: ["SUNNY IMAGE MEDIA"] },
         { label: "DIALS TODAY", value: dials },
         { label: "CONTACTS TODAY", value: 31 },
         { label: "CALLS BOOKED TODAY", value: 2 },
@@ -103,18 +103,18 @@ function yummyEod(submissionId: string, dials = 120) {
   };
 }
 
-function yummyHandoff(submissionId: string, prospectEmail: string, when: string) {
+function sunnyHandoff(submissionId: string, prospectEmail: string, when: string) {
   return {
     eventId: `evt_${submissionId}`,
     data: {
       submissionId,
-      formId: "kbdBoe",
+      formId: "HndF01",
       createdAt: "2026-11-24T19:10:46.000Z",
       fields: [
         { label: "Prospect's name", value: "Jordan Hale" },
         { label: "Prospect's email", value: prospectEmail },
         { label: "Date and Time ", value: when },
-        { label: "Client’s email", value: "skool@yummyimagemedia.com" },
+        { label: "Client’s email", value: "community@sunnyimagemedia.example" },
         { label: "Your email", value: "alex.setter@example.com" },
       ],
     },
@@ -122,35 +122,35 @@ function yummyHandoff(submissionId: string, prospectEmail: string, when: string)
 }
 
 describe("offer names and handoff inboxes", () => {
-  it("collapses Yummy labels and maps skool@ to Yummy Image Media", () => {
-    const labels = ["Yummy Image Media", "YUMMY IMAGE MEDIA", "Yummy Media"];
+  it("collapses Sunny labels and maps community@ to Sunny Image Media", () => {
+    const labels = ["Sunny Image Media", "SUNNY IMAGE MEDIA", "Sunny Media"];
     const keys = labels.map((label) => canonicalizeOfferName(label)?.key);
     assert.deepEqual(keys, [PILOT_OFFER_KEY, PILOT_OFFER_KEY, PILOT_OFFER_KEY]);
-    assert.equal(offerFromClientEmail("skool@yummyimagemedia.com")?.canonical, "Yummy Image Media");
-    assert.equal(offerFromClientEmail("anthony@yummyimagemedia.com")?.key, PILOT_OFFER_KEY);
-    assert.equal(offerFromClientEmail("new.inbox@yummyimagemedia.com")?.key, PILOT_OFFER_KEY);
+    assert.equal(offerFromClientEmail("community@sunnyimagemedia.example")?.canonical, "Sunny Image Media");
+    assert.equal(offerFromClientEmail("owner@sunnyimagemedia.example")?.key, PILOT_OFFER_KEY);
+    assert.equal(offerFromClientEmail("new.inbox@sunnyimagemedia.example")?.key, PILOT_OFFER_KEY);
   });
 
-  it("adds ST8 and leaves an unknown inbox unmatched", () => {
-    assert.equal(canonicalizeOfferName("ST8")?.canonical, "ST8 Creative Solutions");
-    assert.equal(canonicalizeOfferName("ST8 Creative Solutions")?.key, "st8");
+  it("adds QX9 and leaves an unknown inbox unmatched", () => {
+    assert.equal(canonicalizeOfferName("QX9")?.canonical, "QX9 Creative Solutions");
+    assert.equal(canonicalizeOfferName("QX9 Creative Solutions")?.key, "qx9");
     assert.equal(offerFromClientEmail("someone@example.com"), null);
-    assert.equal(offerFromClientEmail("tobi@ricfittraining.com")?.canonical, "RicFit");
+    assert.equal(offerFromClientEmail("coach@gymfittraining.example")?.canonical, "GymFit");
   });
 
   it("keeps the new board on the pilot offer until the allowlist is opened", () => {
     assert.deepEqual(resolveAllowlist(undefined), [PILOT_OFFER_KEY]);
-    assert.equal(offerAllowed("ricfit", resolveAllowlist(undefined)), false);
-    assert.equal(offerAllowed("ricfit", resolveAllowlist("*")), true);
-    assert.equal(offerAllowed("st8", resolveAllowlist("st8, yummy-image-media")), true);
+    assert.equal(offerAllowed("gymfit", resolveAllowlist(undefined)), false);
+    assert.equal(offerAllowed("gymfit", resolveAllowlist("*")), true);
+    assert.equal(offerAllowed("qx9", resolveAllowlist("qx9, sunny-image-media")), true);
   });
 });
 
 describe("roster status and caller matching", () => {
   it("treats On Offer Left as inactive and column I as onboarding status only", () => {
     const leftOffer = interpretRosterRow({
-      fullName: "Pio Elias Haddad",
-      email: "piohaddad10@gmail.com",
+      fullName: "Leo Ardi Nolan",
+      email: "leonardi10@mail.example",
       onOffer: "  LEFT ",
       status: "ACTIVE",
     });
@@ -160,9 +160,9 @@ describe("roster status and caller matching", () => {
     assert.equal(leftOffer.rosterStatus, "ACTIVE");
 
     const ramp = interpretRosterRow({
-      fullName: "Hunter",
-      email: "hunterthecloser@gmail.com",
-      onOffer: "Yummy Image Media",
+      fullName: "Quinn",
+      email: "quinnthecloser@mail.example",
+      onOffer: "Sunny Image Media",
       status: "RAMP UP",
     });
     assert.equal(ramp.working, true);
@@ -179,8 +179,8 @@ describe("roster status and caller matching", () => {
     assert.equal(onboarding.rosterStatus, "ONBOARDING");
 
     const reached = interpretRosterRow({
-      fullName: "Nika Emeka",
-      email: "emekanika@gmail.com",
+      fullName: "Ada Okafor",
+      email: "okaforada@mail.example",
       onOffer: "Kairo",
       status: "REACHED OUT",
     });
@@ -209,37 +209,37 @@ describe("roster status and caller matching", () => {
     assert.equal(leftInStatusColumn.working, false);
   });
 
-  it("uses the email hiding in the phone column and the Claudia alias", () => {
-    const fetni = interpretRosterRow({
-      fullName: "Fetni Bourhane",
+  it("uses the email hiding in the phone column and the Rebecca alias", () => {
+    const ostra = interpretRosterRow({
+      fullName: "Ostra Marcelin",
       email: "213 773 38 66 87",
-      phone: "bourhane.fetni7009@gmail.com",
+      phone: "marcelin.ostra7009@mail.example",
       onOffer: "Kairo",
       status: "ACTIVE",
     });
-    assert.equal(fetni.stableEmail, "bourhane.fetni7009@gmail.com");
-    assert.equal(fetni.working, true);
+    assert.equal(ostra.stableEmail, "marcelin.ostra7009@mail.example");
+    assert.equal(ostra.working, true);
 
-    const byAliasEmail = matchCaller({ email: "claudiadiaconu76@gmail.com", name: "Diaconu Claudia" }, directory);
-    assert.equal(byAliasEmail?.id, "caller_claudia");
-    const byNameOnly = matchCaller({ email: "not-an-email", name: "Borhane" }, directory);
-    assert.equal(byNameOnly?.id, "caller_fetni");
-    assert.equal(matchCaller({ email: "typo@example.com", name: "Claudia D" }, directory), null);
+    const byAliasEmail = matchCaller({ email: "rebeccasmithee76@mail.example", name: "Smithee Rebecca" }, directory);
+    assert.equal(byAliasEmail?.id, "caller_rebecca");
+    const byNameOnly = matchCaller({ email: "not-an-email", name: "Marcele" }, directory);
+    assert.equal(byNameOnly?.id, "caller_ostra");
+    assert.equal(matchCaller({ email: "typo@example.com", name: "Rebecca D" }, directory), null);
     assert.equal(matchCaller({ email: null, name: "Alex" }, directory), null);
   });
 });
 
-describe("Yummy Image Media end to end", () => {
+describe("Sunny Image Media end to end", () => {
   it("counts each number once, dedupes retries, and keeps a reschedule as one booking", () => {
     const state = emptyFold();
-    assert.equal(ingest(state, yummyEod("eod_example_001")).status, "eod");
-    assert.equal(ingest(state, yummyEod("eod_example_001")).status, "duplicate");
-    assert.equal(ingest(state, yummyEod("eod_example_002", 140)).status, "eod");
+    assert.equal(ingest(state, sunnyEod("eod_example_001")).status, "eod");
+    assert.equal(ingest(state, sunnyEod("eod_example_001")).status, "duplicate");
+    assert.equal(ingest(state, sunnyEod("eod_example_002", 140)).status, "eod");
 
-    const first = ingest(state, yummyHandoff("handoff_example_001", "jordan@examplejeweler.com", "Tuesday 1st December 1pm PST"));
+    const first = ingest(state, sunnyHandoff("handoff_example_001", "jordan@examplejeweler.com", "Tuesday 1st December 1pm PST"));
     assert.equal(first.status, "booking");
-    assert.equal(ingest(state, yummyHandoff("handoff_example_001", "jordan@examplejeweler.com", "Tuesday 1st December 1pm PST")).status, "duplicate");
-    const moved = ingest(state, yummyHandoff("handoff_example_002", "Jordan@ExampleJeweler.com", "Wednesday 2nd December 2pm PST"));
+    assert.equal(ingest(state, sunnyHandoff("handoff_example_001", "jordan@examplejeweler.com", "Tuesday 1st December 1pm PST")).status, "duplicate");
+    const moved = ingest(state, sunnyHandoff("handoff_example_002", "Jordan@ExampleJeweler.com", "Wednesday 2nd December 2pm PST"));
     assert.equal(moved.status, "booking");
     assert.equal(state.bookings.size, 1);
     const booking = [...state.bookings.values()][0];
@@ -251,8 +251,8 @@ describe("Yummy Image Media end to end", () => {
 
     ingest(state, {
       data: {
-        submissionId: "ricfit_handoff_example_001",
-        formId: "PR9p9P",
+        submissionId: "gymfit_handoff_example_001",
+        formId: "PlrF01",
         createdAt: "2026-11-27T20:41:42.000Z",
         fields: [
           { label: "Your name", value: "Sam Setter" },
@@ -269,11 +269,11 @@ describe("Yummy Image Media end to end", () => {
     ingest(state, {
       data: {
         submissionId: "unmatched_001",
-        formId: "kbdBoe",
+        formId: "HndF01",
         createdAt: "2026-11-24T19:10:46.000Z",
         fields: [
           { label: "Prospect's email", value: "other@example.com" },
-          { label: "Client's email", value: "jensen@nvidia.com" },
+          { label: "Client's email", value: "someone@unknownclient.example" },
           { label: "Your email", value: "alex.setter@example.com" },
         ],
       },
@@ -284,22 +284,22 @@ describe("Yummy Image Media end to end", () => {
     const pilot = daily.filter((row) => offerAllowed(row.offerKey, resolveAllowlist(undefined)));
     const lines = sumPerformance(pilot);
     assert.equal(lines.length, 1);
-    const yummy = lines[0];
-    assert.equal(yummy.callerId, "caller_alex");
-    assert.equal(yummy.dials, 140);
-    assert.equal(yummy.contacts, 31);
-    assert.equal(yummy.bookings, 1);
-    assert.equal(yummy.shows, 1);
-    assert.equal(yummy.closes, 1);
-    assert.equal(yummy.reportedBookings, 2);
-    assert.equal(yummy.closeRate, 1);
+    const sunny = lines[0];
+    assert.equal(sunny.callerId, "caller_alex");
+    assert.equal(sunny.dials, 140);
+    assert.equal(sunny.contacts, 31);
+    assert.equal(sunny.bookings, 1);
+    assert.equal(sunny.shows, 1);
+    assert.equal(sunny.closes, 1);
+    assert.equal(sunny.reportedBookings, 2);
+    assert.equal(sunny.closeRate, 1);
 
     const everyone = sumPerformance(daily.filter((row) => offerAllowed(row.offerKey, resolveAllowlist("*"))));
-    assert.equal(everyone.some((row) => row.offerKey === "ricfit" && row.bookings === 1), true);
+    assert.equal(everyone.some((row) => row.offerKey === "gymfit" && row.bookings === 1), true);
     assert.equal(everyone.some((row) => row.offerKey.startsWith("unmatched:")), false);
     const unmatched = daily.find((row) => row.offerKey.startsWith("unmatched:"));
     assert.equal(unmatched?.bookings, 1);
-    assert.equal(unmatched?.offerKey, "unmatched:jensen@nvidia.com");
+    assert.equal(unmatched?.offerKey, "unmatched:someone@unknownclient.example");
 
     const board = toLeaderboard(lines);
     assert.equal(board[0].closes, 1);
@@ -308,8 +308,8 @@ describe("Yummy Image Media end to end", () => {
 
   it("rebuilds yesterday from source and ignores a drifted copy", () => {
     const state = emptyFold();
-    ingest(state, yummyEod("eod_example_001"));
-    ingest(state, yummyHandoff("handoff_example_001", "jordan@examplejeweler.com", "Tuesday 1st December 1pm PST"));
+    ingest(state, sunnyEod("eod_example_001"));
+    ingest(state, sunnyHandoff("handoff_example_001", "jordan@examplejeweler.com", "Tuesday 1st December 1pm PST"));
     const { eods, bookings } = sources(state);
     const live = aggregateDaily(eods, bookings);
     const rebuilt = aggregateDaily(eods, bookings);
@@ -362,8 +362,8 @@ describe("Europe/Ljubljana reconciliation clock", () => {
 describe("who can log an outcome", () => {
   it("lets admins, closers, and the booking's closer email log it", () => {
     const booking = { closerEmail: "Alex.Closer@example.com" };
-    assert.equal(canLogOutcome({ role: "ADMIN", email: "tian@kairoscales.com" }, booking), true);
-    assert.equal(canLogOutcome({ role: "CLOSER", email: "hunter@example.com" }, { closerEmail: null }), true);
+    assert.equal(canLogOutcome({ role: "ADMIN", email: "founder@kairo.example" }, booking), true);
+    assert.equal(canLogOutcome({ role: "CLOSER", email: "quinn@example.com" }, { closerEmail: null }), true);
     assert.equal(canLogOutcome({ role: "CALLER", email: "alex.closer@example.com" }, booking), true);
     assert.equal(canLogOutcome({ role: "CALLER", email: "alex.setter@example.com" }, booking), false);
   });

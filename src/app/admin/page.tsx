@@ -4,7 +4,7 @@ import { getCallerForCurrentUser } from "@/lib/getCallerForCurrentUser";
 import { prisma } from "@/lib/prisma";
 import { getFloorMetrics, listLoggableBookings } from "@/lib/floorMetrics";
 import { boardsFromLines } from "@/lib/metrics";
-import { OFFERS, allowlistLabel, offerByKey, resolveAllowlist } from "@/lib/offers";
+import { allOffers, allowlistLabel, offerByKey, resolveAllowlist } from "@/lib/offers";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Label, Select, TextInput } from "@/components/ui/FormControls";
@@ -182,7 +182,7 @@ export default async function AdminPage({
             <input type="hidden" name="board" value={board} />
             <Select name="offer" defaultValue={offerKey ?? ""} aria-label="Offer">
               <option value="">All offers</option>
-              {OFFERS.map((offer) => (
+              {allOffers().map((offer) => (
                 <option key={offer.key} value={offer.key}>
                   {offer.canonical}
                 </option>

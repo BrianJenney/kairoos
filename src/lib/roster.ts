@@ -1,20 +1,6 @@
 import { canonicalizeOfferName, type CanonicalOffer } from "@/lib/offers";
 import { cleanText } from "@/lib/text";
-
-// Form email → stable roster email. Only pairs we have confirmed are the same person.
-const EMAIL_ALIASES: Readonly<Record<string, string>> = {
-  "claudiadiaconu76@gmail.com": "claudiaeleven@proton.me",
-};
-
-// Normalized form name → stable email, for EODs whose inbox is missing or not on the roster.
-const NAME_ALIASES: Readonly<Record<string, string>> = {
-  "claudia diaconu": "claudiaeleven@proton.me",
-  "diaconu claudia": "claudiaeleven@proton.me",
-  "fetni bourhane": "bourhane.fetni7009@gmail.com",
-  "bourhane fetni": "bourhane.fetni7009@gmail.com",
-  "borhane fetni": "bourhane.fetni7009@gmail.com",
-  borhane: "bourhane.fetni7009@gmail.com",
-};
+import { directory as currentDirectory } from "@/lib/directory";
 
 /** Column I dropdown. It never means the caller left. */
 export type OnboardingStatus = "ACTIVE" | "RAMP_UP" | "ONBOARDING" | "REACHED_OUT";
@@ -76,13 +62,13 @@ export function normalizePersonName(value: string | null | undefined): string {
 export function aliasEmail(value: string | null | undefined): string | null {
   const email = normalizeEmail(value);
   if (!email) return null;
-  return EMAIL_ALIASES[email] ?? email;
+  return currentDirectory().callerEmailAliases[email] ?? email;
 }
 
 export function emailForNameAlias(value: string | null | undefined): string | null {
   const name = normalizePersonName(value);
   if (!name) return null;
-  return NAME_ALIASES[name] ?? null;
+  return currentDirectory().callerNameAliases[name] ?? null;
 }
 
 /**
@@ -161,7 +147,8 @@ export function matchCaller(
 ): CallerMatch | null {
   const rawEmail = normalizeEmail(input.email);
   const direct = findByEmail(directory, rawEmail);
-  const aliased = direct ?? findByEmail(directory, rawEmail ? (EMAIL_ALIASES[rawEmail] ?? null) : null);
+  const aliasedEmail = rawEmail ? (currentDirectory().callerEmailAliases[rawEmail] ?? null) : null;
+  const aliased = direct ?? findByEmail(directory, aliasedEmail);
   // A present email that matches nobody is not saved by a name. That would credit the wrong person.
   if (rawEmail && !aliased) return null;
   const fromName = aliased ?? findByEmail(directory, emailForNameAlias(input.name));
